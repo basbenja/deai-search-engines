@@ -1,2 +1,35 @@
-# deai-advanced-databases-project
-Advanced databases project 2026
+# Advanced databases project 2026
+
+Each group will study a database technology (e.g., document stores, time series
+databases, etc.) and illustrate it with an application developed in two database
+management systems to be chosen (e.g., SQL Server, PostgreSQL, MongoDB, etc.).
+The topic should be addressed in a technical way, to explain the foundations of
+the underlying technology. The application must use the chosen technology.
+Examples of technologies and tools can be found for example in the following web
+site.
+
+It is important to understand that the objective of the project is NOT about
+developing an application with a GUI. The objective is to benchmark the proposed
+tool in relation to the database requirements of your application. Therefore, it
+is necessary to determine the set of queries and updates that your application
+requires and do a benchmark with, e.g., 1K, 10K, 100K, and 1M “objects” (rows,
+documents, nodes, etc. depending on the technology used) to determine if the
+tool shows a linear or exponential behavior. Please notice that you SHOULD NOT
+generate data for the benchmark since you can find in Internet (1) a huge number
+of available datasets (2) alternatively, there are many available data
+generators.
+
+As usual when performing benchmarks, the queries and updates are executed n
+times (e.g., 6 times where the first execution is not considered because it is
+different from the others since the cache structures must be filled) and the
+average of the execution times is computed. A comparison with traditional
+relational technology (e.g., using PostgreSQL) must be provided to show that the
+chosen tool is THE technology of choice for your application, better than all
+other alternatives, and that it will perform correctly when the system is
+deployed at full scale. Please notice that there are MANY standard benchmarks
+for various database technologies so in that case you should prefer using a
+standard benchmark that reinventing the wheel and create your own benchmark.
+
+## Chosen technologies
+- Database type: Search engines
+- DBMS: ElasticSearch and Apache Soir
