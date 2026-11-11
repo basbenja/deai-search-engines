@@ -4,3 +4,4 @@
 
 https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-docker-compose
 https://www.elastic.co/docs/solutions/search/set-up/connect-with-an-sdk
+https://www.elastic.co/docs/reference/elasticsearch/clients/python
