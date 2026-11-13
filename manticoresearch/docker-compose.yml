@@ -1,0 +1,102 @@
+services:
+  manticore01:
+    image: manticoresearch/manticore:${MANTICORE_VERSION:-25.0.0}
+    volumes:
+      - ./data/msdata01:/var/lib/manticore
+      - ./deploy/healthcheck.sh:/healthcheck.sh:ro
+      - ./deploy/bootstrap.sh:/bootstrap.sh:ro
+    entrypoint: ["bash", "/bootstrap.sh"]
+    ports:
+      - 9306:9306
+      - 9308:9308
+    ulimits:
+      nproc: 65535
+      nofile:
+         soft: 65535
+         hard: 65535
+      memlock:
+        soft: -1
+        hard: -1
+    networks:
+      - manticore
+    healthcheck:
+      test: ["CMD", "bash", "/healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  manticore02:
+    image: manticoresearch/manticore:${MANTICORE_VERSION:-25.0.0}
+    volumes:
+      - ./data/msdata02:/var/lib/manticore
+      - ./deploy/healthcheck.sh:/healthcheck.sh:ro
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65535
+        hard: 65535
+      memlock:
+        soft: -1
+        hard: -1
+    networks:
+      - manticore
+    healthcheck:
+      test: ["CMD", "bash", "/healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      manticore01:
+        condition: service_healthy
+
+  manticore03:
+    image: manticoresearch/manticore:${MANTICORE_VERSION:-25.0.0}
+    volumes:
+      - ./data/msdata03:/var/lib/manticore
+      - ./deploy/healthcheck.sh:/healthcheck.sh:ro
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65535
+        hard: 65535
+      memlock:
+        soft: -1
+        hard: -1
+    networks:
+      - manticore
+    healthcheck:
+      test: ["CMD", "bash", "/healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      manticore02:
+        condition: service_healthy
+
+  setup:
+    image: manticoresearch/manticore:${MANTICORE_VERSION:-25.0.0}
+    depends_on:
+      manticore01:
+        condition: service_healthy
+      manticore02:
+        condition: service_healthy
+      manticore03:
+        condition: service_healthy
+    networks:
+      - manticore
+    volumes:
+      - ./deploy/setup.sh:/setup.sh:ro
+    entrypoint: ["bash", "/setup.sh"]
+    restart: "no"
+
+networks:
+  manticore:
+    driver: bridge
+
+volumes:
+  msdata01:
+    driver: local
+  msdata02:
+    driver: local
+  msdata03:
+    driver: local

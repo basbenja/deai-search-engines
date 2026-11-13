@@ -8,4 +8,8 @@ dependencies = [
     "dotenv>=0.9.9",
     "elasticsearch>=9.5.1",
     "ipykernel>=7.4.0",
+    "manticoresearch-devel",
 ]
+
+[tool.uv.sources]
+manticoresearch-devel = { git = "https://github.com/manticoresoftware/manticoresearch-python.git" }
