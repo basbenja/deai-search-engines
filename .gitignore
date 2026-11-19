@@ -1,2 +1,7 @@
 data
 amazon_esci_data
+
+.venv
+
+# vscode extension
+.history

@@ -1,5 +1,27 @@
 services:
+  init-data:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
+    user: "0:0"
+    network_mode: none
+    # Docker creates missing bind-mount directories as root. Both Elasticsearch
+    # and Kibana need these directories to be writable by UID 1000.
+    entrypoint: ["chown", "1000:0"]
+    command:
+      - /data/esdata01
+      - /data/esdata02
+      - /data/esdata03
+      - /data/kibanadata
+    volumes:
+      - ./data/esdata01:/data/esdata01
+      - ./data/esdata02:/data/esdata02
+      - ./data/esdata03:/data/esdata03
+      - ./data/kibanadata:/data/kibanadata
+    restart: "no"
+
   es01:
+    depends_on:
+      init-data:
+        condition: service_completed_successfully
     image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
     volumes:
       - ./data/esdata01:/usr/share/elasticsearch/data
@@ -11,6 +33,7 @@ services:
       - cluster.initial_master_nodes=es01,es02,es03
       - discovery.seed_hosts=es02,es03
       - bootstrap.memory_lock=true
+      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms256m -Xmx256m}
       - xpack.security.enabled=false
       - xpack.license.self_generated.type=${LICENSE}
       - xpack.ml.use_auto_machine_memory_percent=true
@@ -41,6 +64,7 @@ services:
       - cluster.initial_master_nodes=es01,es02,es03
       - discovery.seed_hosts=es01,es03
       - bootstrap.memory_lock=true
+      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms256m -Xmx256m}
       - xpack.security.enabled=false
       - xpack.license.self_generated.type=${LICENSE}
       - xpack.ml.use_auto_machine_memory_percent=true
@@ -71,6 +95,7 @@ services:
       - cluster.initial_master_nodes=es01,es02,es03
       - discovery.seed_hosts=es01,es02
       - bootstrap.memory_lock=true
+      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms256m -Xmx256m}
       - xpack.security.enabled=false
       - xpack.license.self_generated.type=${LICENSE}
       - xpack.ml.use_auto_machine_memory_percent=true

@@ -10,25 +10,7 @@ docker compose up -d
 docker compose down
 ```
 
-### Permissions on `./data`
-
-The nodes store data in bind-mounted folders under `./data`. If a folder is missing, Docker creates it owned by `root` with mode `755`. Elasticsearch runs as UID 1000, so it cannot write there, and every node fails at startup:
-
-```
-java.lang.IllegalStateException: failed to obtain node locks, tried [/usr/share/elasticsearch/data]
-Caused by: java.nio.file.AccessDeniedException: /usr/share/elasticsearch/data/node.lock
-```
-
-Kibana waits for the nodes to be healthy, so it never starts. To fix it, give the folders to UID 1000 before starting:
-
-```bash
-docker compose down
-mkdir -p data/esdata01 data/esdata02 data/esdata03 data/kibanadata
-sudo chown -R 1000:0 data
-docker compose up -d
-```
-
-If a node then fails with `vm.max_map_count [65530] is too low`, raise the limit on the host:
+If a node fails with `vm.max_map_count [65530] is too low`, raise the limit on the host:
 
 ```bash
 sudo sysctl -w vm.max_map_count=262144
