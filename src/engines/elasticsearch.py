@@ -1,0 +1,184 @@
+from collections.abc import Iterable
+from typing import Any
+
+from elasticsearch import Elasticsearch, helpers
+
+from src.constants import ES_URL
+from src.engines.base import DocId, Document, SearchEngine
+from src.engines.schema import Field, FieldType, Language, TableSchema
+
+# FieldType -> Elasticsearch mapping type
+_FIELD_TYPES: dict[FieldType, str] = {
+    FieldType.TEXT: "text",
+    FieldType.KEYWORD: "keyword",
+    FieldType.INTEGER: "integer",
+    FieldType.FLOAT: "float",
+    FieldType.BOOLEAN: "boolean",
+}
+
+# Language -> token filters of a custom analyzer. Built by hand instead of using
+# the built-in language analyzers (e.g. "english"), which also remove stopwords:
+# this matches Manticore's morphology (lowercase + stemmer, stopwords kept).
+# https://www.elastic.co/docs/reference/text-analysis/analysis-porterstem-tokenfilter
+_LANGUAGE_FILTERS: dict[Language, list[str]] = {
+    Language.ENGLISH: ["lowercase", "porter_stem"],
+}
+
+# Exact-value sub-field added to filterable TEXT fields (e.g. "brand.keyword").
+# https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/multi-fields
+KEYWORD_SUBFIELD = "keyword"
+_KEYWORD_IGNORE_ABOVE = 256  # longer values are not indexed in the sub-field
+
+
+class ElasticsearchEngine(SearchEngine):
+    name = "elasticsearch"
+
+    def __init__(
+        self,
+        url: str = ES_URL,
+        request_timeout: int = 300,
+        shards: int | None = None,
+        replicas: int | None = None,
+    ):
+        """
+        `shards` and `replicas` apply to tables created by this engine.
+        None keeps the Elasticsearch defaults (1 shard, 1 replica).
+        """
+        self.client = Elasticsearch(url, request_timeout=request_timeout)
+        self.shards = shards
+        self.replicas = replicas
+        # Text fields per table, used by search() when no fields are given
+        self._text_fields: dict[str, list[str]] = {}
+
+    # Connection ---------------------------------------------------------------
+
+    def ping(self) -> bool:
+        return self.client.ping()
+
+    def info(self) -> dict[str, Any]:
+        return self.client.info().body
+
+    def close(self) -> None:
+        self.client.close()
+
+    # Table management ---------------------------------------------------------
+
+    def create_table(self, table: str, schema: TableSchema) -> None:
+        settings: dict[str, Any] = {}
+        if self.shards is not None:
+            settings["number_of_shards"] = self.shards
+        if self.replicas is not None:
+            settings["number_of_replicas"] = self.replicas
+
+        analyzer = None
+        if schema.language is not None:
+            analyzer = f"text_{schema.language}"
+            settings["analysis"] = {
+                "analyzer": {
+                    analyzer: {
+                        "type": "custom",
+                        "tokenizer": "standard",
+                        "filter": _LANGUAGE_FILTERS[schema.language],
+                    }
+                }
+            }
+
+        mappings = {
+            "properties": {
+                name: self._field_mapping(field, analyzer)
+                for name, field in schema.fields.items()
+            }
+        }
+
+        self.client.indices.create(
+            index=table, mappings=mappings, settings=settings or None
+        )
+        self._text_fields[table] = schema.text_fields
+
+    def drop_table(self, table: str) -> None:
+        self.client.indices.delete(index=table, ignore_unavailable=True)
+        self._text_fields.pop(table, None)
+
+    def table_exists(self, table: str) -> bool:
+        return bool(self.client.indices.exists(index=table))
+
+    # Writes -------------------------------------------------------------------
+    # Single-document writes use refresh="wait_for" so the change is visible to
+    # the next search/count. bulk_insert refreshes once at the end instead.
+
+    def insert(self, table: str, doc: Document, doc_id: DocId | None = None) -> None:
+        self.client.index(index=table, id=doc_id, document=doc, refresh="wait_for")
+
+    def bulk_insert(
+        self,
+        table: str,
+        docs: Iterable[Document],
+        batch_size: int = 1000,
+    ) -> int:
+        # The document goes under "_source" so its keys are never read as
+        # bulk metadata (e.g. a field called "_id").
+        actions = ({"_index": table, "_source": doc} for doc in docs)
+        # Raises BulkIndexError if any document fails
+        success, _ = helpers.bulk(self.client, actions, chunk_size=batch_size)
+        self.client.indices.refresh(index=table)
+        return success
+
+    def update(self, table: str, doc_id: DocId, fields: Document) -> None:
+        self.client.update(index=table, id=doc_id, doc=fields, refresh="wait_for")
+
+    def delete(self, table: str, doc_id: DocId) -> None:
+        self.client.delete(index=table, id=doc_id, refresh="wait_for")
+
+    # Reads --------------------------------------------------------------------
+
+    def search(
+        self,
+        table: str,
+        query: str,
+        fields: list[str] | None = None,
+        limit: int = 10,
+    ) -> Any:
+        if fields is None:
+            # By default, the query will look in all the text fields of the table
+            fields = self._get_text_fields(table)
+        response = self.client.search(
+            index=table,
+            query={"multi_match": {"query": query, "fields": fields}},
+            size=limit,
+        )
+        return response.body
+
+    def raw_search(self, table: str, native_query: Any) -> Any:
+        """`native_query` is a Query DSL request body, e.g. {"query": ..., "size": 10}."""
+        return self.client.search(index=table, body=native_query).body
+
+    def count(self, table: str) -> int:
+        return self.client.count(index=table)["count"]
+
+    # Helpers ------------------------------------------------------------------
+
+    @staticmethod
+    def _field_mapping(field: Field, analyzer: str | None) -> dict[str, Any]:
+        """Elasticsearch mapping of one field."""
+        mapping: dict[str, Any] = {"type": _FIELD_TYPES[field.type]}
+        if field.type == FieldType.TEXT:
+            if analyzer is not None:
+                mapping["analyzer"] = analyzer
+            if field.filterable:
+                mapping["fields"] = {
+                    KEYWORD_SUBFIELD: {
+                        "type": "keyword",
+                        "ignore_above": _KEYWORD_IGNORE_ABOVE,
+                    }
+                }
+        return mapping
+
+    def _get_text_fields(self, table: str) -> list[str]:
+        """Text fields of a table, read from its mapping the first time and cached."""
+        if table not in self._text_fields:
+            mapping = self.client.indices.get_mapping(index=table)
+            properties = mapping[table]["mappings"].get("properties", {})
+            self._text_fields[table] = [
+                field for field, spec in properties.items() if spec.get("type") == "text"
+            ]
+        return self._text_fields[table]

@@ -7,3 +7,5 @@ amazon_esci_data
 CLAUDE.md
 .claudes
 .env
+
+__pycache__
