@@ -5,15 +5,9 @@
 A 3-node cluster (`es01`, `es02`, `es03`) plus Kibana, defined in `elasticsearch/docker-compose.yml`. Settings such as the stack version, ports and memory limit come from `elasticsearch/.env`.
 
 ```bash
-cd elasticsearch
+cd infra/elasticsearch
 docker compose up -d
 docker compose down
-```
-
-If a node fails with `vm.max_map_count [65530] is too low`, raise the limit on the host:
-
-```bash
-sudo sysctl -w vm.max_map_count=262144
 ```
 
 ### References
@@ -27,7 +21,7 @@ sudo sysctl -w vm.max_map_count=262144
 A 3-node [replication cluster](https://manual.manticoresearch.com/Creating_a_cluster/Setting_up_replication/Setting_up_replication) named `deai`, defined in `manticoresearch/docker-compose.yml`. Only `manticore01` is published to the host: `9306` (MySQL protocol) and `9308` (HTTP/JSON API). There is no authentication.
 
 ```bash
-cd manticoresearch
+cd infra/manticoresearch
 docker compose up -d     # first run creates the cluster; later runs restore it
 docker compose down      # stops nodes 3 -> 2 -> 1; data stays in ./data
 ```
@@ -47,10 +41,6 @@ CREATE TABLE products(title text, price float);
 ALTER CLUSTER deai ADD products;
 INSERT INTO deai:products(title, price) VALUES ('bag', 19.85);
 ```
-
-### Version
-
-The image is pinned to `25.0.0`. On `29.9.0`, a node started alone with `--new-cluster` fails with `failed to fetch donor user from any node`, even with authentication disabled. Since v27, the bootstrap node fetches the cluster user from a running peer ([discussion #4948](https://github.com/manticoresoftware/manticoresearch/discussions/4948)), and the manual does not mention this.
 
 ### Recovery after a crash
 
