@@ -21,7 +21,7 @@ _FIELD_TYPES: dict[FieldType, str] = {
 # A filterable TEXT field is a string attribute that is also full-text indexed
 _FILTERABLE_TEXT = "string attribute indexed"
 
-# Language -> table morphology (lowercasing is always done by the charset_table).
+# Language -> field morphology (lowercasing is always done by the charset_table).
 # Equivalent to the Elasticsearch analyzer: lowercase + Porter stemmer, no stopwords.
 _LANGUAGE_MORPHOLOGY: dict[Language, str] = {
     Language.ENGLISH: "stem_en",
@@ -72,8 +72,11 @@ class ManticoreEngine(SearchEngine):
     # Table management ---------------------------------------------------------
 
     def create_table(self, table: str, schema: TableSchema) -> None:
+        # Column names are backtick-quoted: dataset fields can be named like
+        # reserved words (e.g. a field called "text"). morphology is a
+        # table-level option in Manticore and applies to the indexed text fields.
         columns = ", ".join(
-            f"{name} {self._column_type(field)}" for name, field in schema.fields.items()
+            f"`{name}` {self._column_type(field)}" for name, field in schema.fields.items()
         )
         options = ""
         if schema.language is not None:

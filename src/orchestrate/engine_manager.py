@@ -86,6 +86,62 @@ def generate_elasticsearch_override(
     return str(override_file.resolve())
 
 
-def generate_manticore_override(config, experiment_name, output_dir):
-    # Implementation for generating Manticore override
-    pass
+def generate_manticore_override(
+    config,
+    experiment_name,
+    output_dir="infra/generated",
+):
+    if config.nodes not in (1, 2, 3):
+        raise ValueError("Manticore supports 1 to 3 nodes")
+
+    services = {}
+
+    active_nodes = [
+        f"manticore0{i}"
+        for i in range(1, config.nodes + 1)
+    ]
+
+    # Independent data directory for this experiment
+    data_root = (
+        Path("infra/manticoresearch/data/experiments")
+        / experiment_name
+    ).resolve()
+
+    # Configure active Manticore nodes
+    for i, node in enumerate(active_nodes, start=1):
+        services[node] = {
+            "cpus": config.cpus_per_node,
+            "mem_limit": config.memory_per_node,
+            "volumes": [
+                f"{data_root}/msdata0{i}:/var/lib/manticore"
+            ],
+        }
+
+    # Configure the setup service with the additional nodes
+    additional_nodes = " ".join(active_nodes[1:])
+
+    services["setup"] = {
+        "environment": {
+            "MANTICORE_NODES": additional_nodes
+        }
+    }
+
+    override_config = {
+        "services": services
+    }
+
+    output_path = Path(output_dir)
+    output_path.mkdir(parents=True, exist_ok=True)
+
+    override_file = (
+        output_path / f"{experiment_name}.override.yml"
+    )
+
+    with open(override_file, "w") as file:
+        yaml.safe_dump(
+            override_config,
+            file,
+            sort_keys=False,
+        )
+
+    return str(override_file.resolve())

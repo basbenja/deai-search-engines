@@ -71,6 +71,11 @@ docker compose up -d
 
 ## Datasets
 
+> **Permissions note (first clone):** Docker creates missing bind-mount directories as **root**. If `infra/elasticsearch/data/` or `infra/manticoresearch/data/` ever become root-owned, the orchestrator (running as your user) cannot create `experiments/...` inside them and fails with `PermissionError`. The repo ships empty `.gitkeep` files in those roots so a fresh clone has user-owned directories. If you already hit the problem, fix it once with:
+> ```bash
+> sudo chown -R $USER:$USER infra/elasticsearch/data infra/manticoresearch/data
+> ```
+
 Datasets are loaded with [`ir_datasets`](https://ir-datasets.com/python.html), which stores its files under the folder set in `IR_DATASETS_HOME` (default: `~/.ir_datasets`). This project keeps them in `data/ir_datasets/`, which is git-ignored.
 
 ### ❗ `beir/dbpedia-entity/test`: manual download
@@ -140,3 +145,33 @@ Output:
 - A summary: indexing time and throughput, latency (mean, p50, p95, p99) measured by the client (`client_ms_*`) and reported by Elasticsearch (`server_ms_*`), mean relevance metrics (`ndcg@10`, `p@10`, `recall@10`, `mrr`), and how many queries returned the same ranking in every repetition.
 - The 10 queries with the lowest nDCG@10.
 - `results/es_runs.parquet`: one row per query and repetition, with both latencies and the ranked doc ids.
+
+## Running the orchestrator
+
+`src/orchestrate/orchestrator.py` runs a full experiment end to end: it generates a Docker Compose override from `config.toml`, starts the engine's cluster, waits until it is ready, runs the benchmark and saves the results. Run it from the repository root, as a module, so that `src` can be imported:
+
+```bash
+uv run python -m src.orchestrate.orchestrator
+```
+
+Everything is configured in `config.toml` (loaded once at import time via `src.load_config.settings`):
+
+| Section | Setting | Meaning |
+|---|---|---|
+| `[runner]` | `experiment_name` | Compose project name, per-experiment data root and results folder. |
+| | `engine` | `"elasticsearch"` or `"manticoresearch"`. |
+| | `dataset_name`, `k`, `repetitions`, `warmup`, `doc_limit`, `batch_size` | Passed to `run_benchmark(...)` (see above). |
+| `[resources]` | `cpus`, `memory` | Resource limits written into the generated override. |
+| `[docker]` | `startup_timeout`, `shutdown_after_run` | Seconds to wait for the engine; whether to `compose down` at the end. |
+| `[elasticsearch]` / `[manticoresearch]` | `nodes`, `cpus_per_node`, `memory_per_node`, `heap_per_node` | Cluster size and per-node resources. `nodes = 1` starts a single-node cluster; `nodes = 3` the full 3-node cluster. |
+
+How it works, step by step:
+
+1. **Override generation** (`infra/generated/<experiment_name>.override.yml`, git-ignored): per-node `cpus`/`mem_limit`, and for Elasticsearch the discovery settings (`discovery.type=single-node` for 1 node, `cluster.initial_master_nodes`/`discovery.seed_hosts` listing all nodes otherwise) and the JVM heap (`ES_JAVA_OPTS`). For Manticore, the per-node data volumes and the `MANTICORE_NODES` variable used by the `setup` service.
+2. **Per-experiment data directories**: `infra/elasticsearch/data/experiments/<experiment_name>/esdataNN` (via the `ES_DATA_ROOT` variable) and `infra/manticoresearch/data/experiments/<experiment_name>/msdataNN`. A 1-node run never reuses the data directory of a 3-node run, which would crash Elasticsearch (incompatible voting configuration). The manual clusters keep using `data/manual/` (Elasticsearch) and `data/msdataNN` (Manticore).
+3. **Start**: `docker compose up -d --wait <last-service>` — the `depends_on` chain pulls in the whole cluster. For Manticore, `docker compose run --rm setup` then creates/joins the replication cluster.
+4. **Wait**: `wait_until_ready` pings the engine (`client.ping()`) until it answers or `startup_timeout` expires.
+5. **Benchmark + results**: `run_benchmark(...)` runs, and everything is saved under `results/<experiment_name>/<timestamp>/` (`runs.parquet`, `relevance.parquet`, `summary.json`) — each run gets a fresh folder, nothing is overwritten.
+6. **Cleanup**: closes the engine client and, if `shutdown_after_run = true`, runs `docker compose down`.
+
+If `up --wait` fails, the orchestrator prints the last 100 lines of the failing service's logs before raising, so container crashes (e.g. a data directory with an incompatible cluster state) are visible instead of a bare timeout.

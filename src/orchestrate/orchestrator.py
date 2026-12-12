@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 
 from src.benchmark.runner import run_benchmark
 from src.engines.elasticsearch import ElasticsearchEngine
+from src.engines.manticoresearch import ManticoreEngine
 from src.load_config import settings
 from src.orchestrate.dataset_manager import load_dataset
 from src.orchestrate.docker_manager import DockerManager
@@ -28,7 +29,7 @@ def _get_client(engine_name: str, config):
         replicas = config.elasticsearch.replicas
         return ElasticsearchEngine(shards=shards, replicas=replicas)
     elif engine_name == "manticoresearch":
-        pass
+        return ManticoreEngine()
     else:
         raise ValueError(
             f"Unsupported engine: {engine_name}. Supported engines are: elasticsearch, manticoresearch"
@@ -46,19 +47,6 @@ def _get_compose_file(engine_name: str) -> str:
         raise ValueError(f"Unsupported engine: {engine_name}")
 
     return compose_files[engine_name]
-
-
-def _get_service_name(engine_name: str) -> str:
-
-    services = {
-        "elasticsearch": "elasticsearch",
-        "manticoresearch": "manticore",
-    }
-
-    if engine_name not in services:
-        raise ValueError(f"Unsupported engine: {engine_name}")
-
-    return services[engine_name]
 
 
 def _generate_override(engine, config):
@@ -102,16 +90,7 @@ def _save_results(result, config) -> Path:
     logger.info(f"Results saved to {out_dir.resolve()}")
     return out_dir
 
-
-def run_experiment():
-
-    # 1. Config is loaded and validated once, at import time (src.load_config.settings)
-    config = settings
-
-    engine = config.runner.engine
-
-    base_compose_file = _get_compose_file(engine)
-    override_file = _generate_override(engine, config)
+def _prepare_data_directories(engine, config):
 
     # Each experiment gets its own data root, so runs with different node
     # counts never reuse a data directory with an incompatible cluster state.
@@ -124,6 +103,38 @@ def run_experiment():
             )
         env["ES_DATA_ROOT"] = data_root
 
+    elif engine == "manticoresearch":
+        # Same per-experiment data dirs as the ES branch: the generated
+        # override mounts these, and they must not be created by Docker as root.
+        data_root = (
+            Path("infra/manticoresearch/data/experiments")
+            / config.runner.experiment_name
+        )
+        for i in range(1, config.manticoresearch.nodes + 1):
+            (data_root / f"msdata0{i}").mkdir(parents=True, exist_ok=True)
+
+    return env
+
+def _get_service_name(engine, config):
+    if engine == "elasticsearch":
+        return f"es0{config.elasticsearch.nodes}"
+    elif engine == "manticoresearch":
+        return f"manticore0{config.manticoresearch.nodes}"
+
+
+def run_experiment():
+
+    # 1. Config is loaded and validated once, at import time (src.load_config.settings)
+    config = settings
+
+    engine = config.runner.engine
+
+    base_compose_file = _get_compose_file(engine)
+    override_file = _generate_override(engine, config)
+
+    env = _prepare_data_directories(engine, config)
+    service_name = _get_service_name(engine, config)
+
     docker = DockerManager(
         compose_file=base_compose_file,
         project_name=config.runner.experiment_name,
@@ -131,10 +142,14 @@ def run_experiment():
         env=env,
     )
 
+    client = None
     try:
         # 4. Start engine
+
+        docker.start(service_name=service_name)
+        if engine == "manticoresearch":
+            docker.run_setup()
         
-        docker.start(service_name=f"es0{config.elasticsearch.nodes}")
         client = _get_client(engine, config)
         # Wait until the engine is ready
         wait_until_ready(

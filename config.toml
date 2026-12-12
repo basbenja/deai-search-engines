@@ -1,6 +1,6 @@
 [runner]
-experiment_name = "three_nodes_test"
-engine = "elasticsearch"
+experiment_name = "test-three-node-manticore"
+engine = "manticoresearch"
 
 dataset_name = "dbpedia"
 k = 10
@@ -27,7 +27,7 @@ replicas = 0
 shards = 1
 
 [manticoresearch]
-nodes = 1
+nodes = 3
 cpus_per_node = 1.0
 memory_per_node = "1g"
 heap_per_node = "512m"

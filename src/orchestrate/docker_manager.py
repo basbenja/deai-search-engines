@@ -73,4 +73,14 @@ class DockerManager:
     def stop(self):
         """Stop and remove the containers created by this Compose project."""
         self._run("down")
+
+    def run_setup(self):
+        """Run the Manticore cluster setup script."""
+        self._run(
+            "run",
+            "--rm",
+            "--no-deps",
+            "setup",
+            stream_logs=True,
+        )
     
