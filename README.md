@@ -107,3 +107,36 @@ Datasets are loaded with [`ir_datasets`](https://ir-datasets.com/python.html), w
    ```
 
 On first use, `ir_datasets` reads the files directly from the zip and builds its cache next to it (`docs.pklz4/`, `queries.json`, `test.qrels`).
+
+## Running the benchmark
+
+`notebooks/run_benchmark_es.py` runs the benchmark on Elasticsearch with `beir/dbpedia-entity/test` (INEX_LD queries): it indexes the corpus, runs every query, and evaluates the rankings against the dataset's relevance judgments.
+
+Prerequisites:
+
+1. The Elasticsearch cluster is running and healthy (see [Deploying Elasticsearch locally](#deploying-elasticsearch-locally)).
+2. The dataset is in place and `IR_DATASETS_HOME` is set (see [Datasets](#datasets)).
+3. `.env` in the repository root sets `ES_URL` (default: `http://localhost:9200`).
+
+Run it from the repository root, as a module, so that `src` can be imported:
+
+```bash
+uv run python -m notebooks.run_benchmark_es
+```
+
+Settings, in the `run_benchmark(...)` call of the script:
+
+| Setting | Meaning |
+|---|---|
+| `shards`, `replicas` | Layout of the index (arguments of `ElasticsearchEngine`). `shards=1, replicas=0`: each query runs on a single node. |
+| `doc_limit` | Number of documents to index. `None` indexes the full corpus (4.6M docs, ~5 minutes). A small value (e.g. `50_000`) only checks that the pipeline works: most relevant documents are missing, so relevance metrics are meaningless. |
+| `reindex` | `True` drops and re-indexes the table. `False` reuses it if it exists, to rerun only the queries. |
+| `batch_size` | Documents per bulk request when indexing. |
+| `k` | Number of results per query; metrics are computed on the top `k`. |
+| `repetitions`, `warmup` | Timed runs of every query, after `warmup` untimed runs. |
+
+Output:
+
+- A summary: indexing time and throughput, latency (mean, p50, p95, p99) measured by the client (`client_ms_*`) and reported by Elasticsearch (`server_ms_*`), mean relevance metrics (`ndcg@10`, `p@10`, `recall@10`, `mrr`), and how many queries returned the same ranking in every repetition.
+- The 10 queries with the lowest nDCG@10.
+- `results/es_runs.parquet`: one row per query and repetition, with both latencies and the ranked doc ids.
