@@ -1,0 +1,176 @@
+import json
+import logging
+import os
+from datetime import datetime
+from pathlib import Path
+from pprint import pprint
+
+from dotenv import load_dotenv
+
+from src.benchmark.runner import run_benchmark
+from src.engines.elasticsearch import ElasticsearchEngine
+from src.load_config import settings
+from src.orchestrate.dataset_manager import load_dataset
+from src.orchestrate.docker_manager import DockerManager
+from src.orchestrate.engine_manager import (
+    generate_elasticsearch_override,
+    generate_manticore_override,
+    wait_until_ready,
+)
+
+logger = logging.getLogger(__name__)
+
+def _get_client(engine_name: str, config):
+    
+    logger.info(f"Getting client for engine: {engine_name}")
+    if engine_name == "elasticsearch":
+        shards = config.elasticsearch.shards
+        replicas = config.elasticsearch.replicas
+        return ElasticsearchEngine(shards=shards, replicas=replicas)
+    elif engine_name == "manticoresearch":
+        pass
+    else:
+        raise ValueError(
+            f"Unsupported engine: {engine_name}. Supported engines are: elasticsearch, manticoresearch"
+        )
+
+
+def _get_compose_file(engine_name: str) -> str:
+
+    compose_files = {
+        "elasticsearch": "infra/elasticsearch/docker-compose.yml",
+        "manticoresearch": "infra/manticoresearch/docker-compose.yml",
+    }
+
+    if engine_name not in compose_files:
+        raise ValueError(f"Unsupported engine: {engine_name}")
+
+    return compose_files[engine_name]
+
+
+def _get_service_name(engine_name: str) -> str:
+
+    services = {
+        "elasticsearch": "elasticsearch",
+        "manticoresearch": "manticore",
+    }
+
+    if engine_name not in services:
+        raise ValueError(f"Unsupported engine: {engine_name}")
+
+    return services[engine_name]
+
+
+def _generate_override(engine, config):
+    output_dir = "infra/generated"
+
+    if engine == "elasticsearch":
+        return generate_elasticsearch_override(
+            config.elasticsearch,
+            experiment_name=config.runner.experiment_name,
+            output_dir=output_dir,
+        )
+
+    elif engine == "manticoresearch":
+        return generate_manticore_override(
+            config.manticoresearch,
+            experiment_name=config.runner.experiment_name,
+            output_dir=output_dir,
+        )
+
+    else:
+        raise ValueError(f"Unsupported engine: {engine}")
+
+
+def _save_results(result, config) -> Path:
+    """Save runs, relevance and summary under results/<experiment>/<timestamp>/.
+
+    A fresh timestamped directory per run, so repeated experiments never
+    overwrite each other.
+    """
+    safe_name = "".join(
+        c if c.isalnum() or c in "-_" else "_" for c in config.runner.experiment_name
+    )
+    out_dir = Path("results") / safe_name / datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    result.runs.to_parquet(out_dir / "runs.parquet")
+    result.relevance.to_parquet(out_dir / "relevance.parquet")
+    (out_dir / "summary.json").write_text(
+        json.dumps(result.summary(), indent=2, default=str)
+    )
+    logger.info(f"Results saved to {out_dir.resolve()}")
+    return out_dir
+
+
+def run_experiment():
+
+    # 1. Config is loaded and validated once, at import time (src.load_config.settings)
+    config = settings
+
+    engine = config.runner.engine
+
+    base_compose_file = _get_compose_file(engine)
+    override_file = _generate_override(engine, config)
+
+    # Each experiment gets its own data root, so runs with different node
+    # counts never reuse a data directory with an incompatible cluster state.
+    env: dict[str, str] = {}
+    if engine == "elasticsearch":
+        data_root = f"experiments/{config.runner.experiment_name}"
+        for i in range(1, config.elasticsearch.nodes + 1):
+            Path(f"infra/elasticsearch/data/{data_root}/esdata0{i}").mkdir(
+                parents=True, exist_ok=True
+            )
+        env["ES_DATA_ROOT"] = data_root
+
+    docker = DockerManager(
+        compose_file=base_compose_file,
+        project_name=config.runner.experiment_name,
+        override_file=override_file,
+        env=env,
+    )
+
+    try:
+        # 4. Start engine
+        
+        docker.start(service_name=f"es0{config.elasticsearch.nodes}")
+        client = _get_client(engine, config)
+        # Wait until the engine is ready
+        wait_until_ready(
+            client,
+            timeout=config.docker.startup_timeout,
+        )
+        
+        dataset = load_dataset(config)
+
+        result = run_benchmark(
+            engine=client,
+            dataset=dataset,
+            table=config.runner.dataset_name,
+            k=config.runner.k,
+            repetitions=config.runner.repetitions,
+            warmup=config.runner.warmup,
+            reindex=True,
+            doc_limit=config.runner.doc_limit,
+            batch_size=config.runner.batch_size,
+        )
+
+        _save_results(result, config)
+
+
+
+    finally:
+        # 9. Cleanup
+        if client is not None:
+            client.close()
+            
+
+        if config.docker.shutdown_after_run:
+            docker.stop()
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    load_dotenv(override=True)
+    run_experiment()

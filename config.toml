@@ -1,0 +1,33 @@
+[runner]
+experiment_name = "three_nodes_test"
+engine = "elasticsearch"
+
+dataset_name = "dbpedia"
+k = 10
+repetitions = 5
+warmup = 1
+doc_limit = 50_000
+batch_size = 5000
+
+[resources]
+cpus = 2
+memory = "2g"
+
+[docker]
+compose_file = "docker-compose.yml"
+startup_timeout = 120
+shutdown_after_run = true
+
+[elasticsearch]
+nodes = 3
+cpus_per_node = 1.0
+memory_per_node = "1g"
+heap_per_node = "512m"
+replicas = 0
+shards = 1
+
+[manticoresearch]
+nodes = 1
+cpus_per_node = 1.0
+memory_per_node = "1g"
+heap_per_node = "512m"

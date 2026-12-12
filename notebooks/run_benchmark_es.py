@@ -3,7 +3,7 @@ import os
 from pprint import pprint
 
 from src.benchmark.runner import run_benchmark
-from src.datasets.irds import dbpedia_entity
+from src.datasets.irds_dataset_definitions import dbpedia_entity
 from src.engines.elasticsearch import ElasticsearchEngine
 
 ds = dbpedia_entity()
@@ -12,8 +12,8 @@ with ElasticsearchEngine(shards=1, replicas=0) as es:
     assert es.ping(), "Elasticsearch is not reachable"
 
     result = run_benchmark(
-        es,
-        ds,
+        engine=es,
+        dataset=ds,
         table="dbpedia",
         k=10,
         repetitions=5,

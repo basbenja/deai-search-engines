@@ -7,5 +7,11 @@ amazon_esci_data
 CLAUDE.md
 .claudes
 .env
+.vscode
 
 __pycache__
+# Generated compose overrides (one per experiment run)
+infra/generated/
+
+datasets/
+results/
