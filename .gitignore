@@ -13,7 +13,6 @@ __pycache__
 # Generated compose overrides (one per experiment run)
 infra/generated/
 
-datasets/
 results/
 # Keep the (empty) engine data roots tracked via .gitkeep so a fresh clone
 # has user-owned directories; otherwise Docker creates them as root on first

@@ -1,4 +1,4 @@
-from src.datasets.irds_dataset_definitions import dbpedia_entity
+from src.datasets.irds_dbpedia_entity import dbpedia_entity
 
 def load_dataset(config: dict):
 

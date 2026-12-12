@@ -3,7 +3,7 @@ import os
 from pprint import pprint
 
 from src.benchmark.runner import run_benchmark
-from src.datasets.irds import dbpedia_entity
+from src.datasets.irds_dbpedia_entity import dbpedia_entity
 from src.engines.elasticsearch import ElasticsearchEngine
 
 ds = dbpedia_entity()
