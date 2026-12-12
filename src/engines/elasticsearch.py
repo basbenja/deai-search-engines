@@ -4,7 +4,7 @@ from typing import Any
 from elasticsearch import Elasticsearch, helpers
 
 from src.constants import ES_URL
-from src.engines.base import DocId, Document, SearchEngine
+from src.engines.base import DocId, Document, Hit, SearchEngine, SearchResult
 from src.engines.schema import Field, FieldType, Language, TableSchema
 
 # FieldType -> Elasticsearch mapping type
@@ -137,7 +137,8 @@ class ElasticsearchEngine(SearchEngine):
         query: str,
         fields: list[str] | None = None,
         limit: int = 10,
-    ) -> Any:
+        source: list[str] | None = None,
+    ) -> SearchResult:
         if fields is None:
             # By default, the query will look in all the text fields of the table
             fields = self._get_text_fields(table)
@@ -145,8 +146,18 @@ class ElasticsearchEngine(SearchEngine):
             index=table,
             query={"multi_match": {"query": query, "fields": fields}},
             size=limit,
+            source=source,  # None: the whole _source
         )
-        return response.body
+        body = response.body
+        return SearchResult(
+            hits=[
+                Hit(id=hit["_id"], score=hit["_score"], doc=hit.get("_source", {}))
+                for hit in body["hits"]["hits"]
+            ],
+            total=body["hits"]["total"]["value"],
+            took_ms=float(body["took"]),
+            raw=body,
+        )
 
     def raw_search(self, table: str, native_query: Any) -> Any:
         """`native_query` is a Query DSL request body, e.g. {"query": ..., "size": 10}."""

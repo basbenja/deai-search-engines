@@ -1,11 +1,27 @@
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any, Self
 
 from src.engines.schema import TableSchema
 
 type Document = Mapping[str, Any]
 type DocId = str | int
+
+
+@dataclass(frozen=True)
+class Hit:
+    id: DocId          # engine's internal document id
+    score: float
+    doc: Document      # returned fields of the document
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    hits: list[Hit]          # in rank order
+    total: int | None        # number of matching documents, as reported by the engine
+    took_ms: float | None    # time reported by the engine (excludes network and client)
+    raw: Any                 # the engine's native response
 
 
 class SearchEngine(ABC):
@@ -79,10 +95,12 @@ class SearchEngine(ABC):
         query: str,
         fields: list[str] | None = None,
         limit: int = 10,
-    ) -> Any:
+        source: list[str] | None = None,
+    ) -> SearchResult:
         """Full-text search for `query` in `fields` (all text fields if None).
 
-        Returns the engine's native response for now.
+        `source` selects the fields returned in each hit (all if None). Returning
+        only the needed ones (e.g. the id) avoids transferring the whole document.
         """
 
     @abstractmethod

@@ -6,7 +6,7 @@ from typing import Any
 import manticoresearch
 
 from src.constants import MANTICORE_CLUSTER, MANTICORE_URL
-from src.engines.base import DocId, Document, SearchEngine
+from src.engines.base import DocId, Document, Hit, SearchEngine, SearchResult
 from src.engines.schema import Field, FieldType, Language, TableSchema
 
 # FieldType -> Manticore column type
@@ -152,13 +152,25 @@ class ManticoreEngine(SearchEngine):
         query: str,
         fields: list[str] | None = None,
         limit: int = 10,
-    ) -> Any:
+        source: list[str] | None = None,
+    ) -> SearchResult:
         # "*" searches all full-text fields; "f1,f2" searches only those
         target = ",".join(fields) if fields else "*"
-        response = self.search_api.search(
-            {"table": table, "query": {"match": {target: query}}, "limit": limit}
+        request: dict[str, Any] = {
+            "table": table, "query": {"match": {target: query}}, "limit": limit
+        }
+        if source is not None:
+            request["_source"] = source
+        response = self.search_api.search(request)
+        return SearchResult(
+            hits=[
+                Hit(id=hit.id, score=float(hit.score), doc=hit.source or {})
+                for hit in (response.hits.hits or [])
+            ],
+            total=response.hits.total,
+            took_ms=float(response.took) if response.took is not None else None,
+            raw=response,
         )
-        return response.to_dict()
 
     def raw_search(self, table: str, native_query: Any) -> Any:
         """
