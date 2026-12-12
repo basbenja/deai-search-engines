@@ -1,6 +1,8 @@
+name: elasticsearch
+
 services:
   init-data:
-    image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
     user: "0:0"
     network_mode: none
     # Docker creates missing bind-mount directories as root. Both Elasticsearch
@@ -22,22 +24,23 @@ services:
     depends_on:
       init-data:
         condition: service_completed_successfully
-    image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
     volumes:
       - ./data/esdata01:/usr/share/elasticsearch/data
     ports:
-      - ${ES_PORT}:9200
+      # Port to expose Elasticsearch HTTP API to the host
+      - 9200:9200
     environment:
       - node.name=es01
-      - cluster.name=${CLUSTER_NAME}
+      - cluster.name=docker-cluster
       - cluster.initial_master_nodes=es01,es02,es03
       - discovery.seed_hosts=es02,es03
       - bootstrap.memory_lock=true
       - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms256m -Xmx256m}
       - xpack.security.enabled=false
-      - xpack.license.self_generated.type=${LICENSE}
+      - xpack.license.self_generated.type=basic
       - xpack.ml.use_auto_machine_memory_percent=true
-    mem_limit: ${MEM_LIMIT}
+    mem_limit: 1g
     ulimits:
       memlock:
         soft: -1
@@ -55,20 +58,20 @@ services:
   es02:
     depends_on:
       - es01
-    image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
     volumes:
       - ./data/esdata02:/usr/share/elasticsearch/data
     environment:
       - node.name=es02
-      - cluster.name=${CLUSTER_NAME}
+      - cluster.name=docker-cluster
       - cluster.initial_master_nodes=es01,es02,es03
       - discovery.seed_hosts=es01,es03
       - bootstrap.memory_lock=true
       - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms256m -Xmx256m}
       - xpack.security.enabled=false
-      - xpack.license.self_generated.type=${LICENSE}
+      - xpack.license.self_generated.type=basic
       - xpack.ml.use_auto_machine_memory_percent=true
-    mem_limit: ${MEM_LIMIT}
+    mem_limit: 1g
     ulimits:
       memlock:
         soft: -1
@@ -86,20 +89,20 @@ services:
   es03:
     depends_on:
       - es02
-    image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
     volumes:
       - ./data/esdata03:/usr/share/elasticsearch/data
     environment:
       - node.name=es03
-      - cluster.name=${CLUSTER_NAME}
+      - cluster.name=docker-cluster
       - cluster.initial_master_nodes=es01,es02,es03
       - discovery.seed_hosts=es01,es02
       - bootstrap.memory_lock=true
       - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms256m -Xmx256m}
       - xpack.security.enabled=false
-      - xpack.license.self_generated.type=${LICENSE}
+      - xpack.license.self_generated.type=basic
       - xpack.ml.use_auto_machine_memory_percent=true
-    mem_limit: ${MEM_LIMIT}
+    mem_limit: 1g
     ulimits:
       memlock:
         soft: -1
@@ -122,15 +125,15 @@ services:
         condition: service_healthy
       es03:
         condition: service_healthy
-    image: docker.elastic.co/kibana/kibana:${STACK_VERSION}
+    image: docker.elastic.co/kibana/kibana:9.5.6
     volumes:
       - ./data/kibanadata:/usr/share/kibana/data
     ports:
-      - ${KIBANA_PORT}:5601
+      - 5601:5601
     environment:
       - SERVERNAME=kibana
       - ELASTICSEARCH_HOSTS=http://es01:9200
-    mem_limit: ${MEM_LIMIT}
+    mem_limit: 1g
     healthcheck:
       test:
         [

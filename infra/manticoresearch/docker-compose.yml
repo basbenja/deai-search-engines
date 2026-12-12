@@ -1,6 +1,6 @@
 services:
   manticore01:
-    image: manticoresearch/manticore:${MANTICORE_VERSION:-25.0.0}
+    image: manticoresearch/manticore:32.1.3
     volumes:
       - ./data/msdata01:/var/lib/manticore
       - ./deploy/healthcheck.sh:/healthcheck.sh:ro
@@ -26,7 +26,7 @@ services:
       retries: 30
 
   manticore02:
-    image: manticoresearch/manticore:${MANTICORE_VERSION:-25.0.0}
+    image: manticoresearch/manticore:32.1.3
     volumes:
       - ./data/msdata02:/var/lib/manticore
       - ./deploy/healthcheck.sh:/healthcheck.sh:ro
@@ -50,7 +50,7 @@ services:
         condition: service_healthy
 
   manticore03:
-    image: manticoresearch/manticore:${MANTICORE_VERSION:-25.0.0}
+    image: manticoresearch/manticore:32.1.3
     volumes:
       - ./data/msdata03:/var/lib/manticore
       - ./deploy/healthcheck.sh:/healthcheck.sh:ro
@@ -74,7 +74,7 @@ services:
         condition: service_healthy
 
   setup:
-    image: manticoresearch/manticore:${MANTICORE_VERSION:-25.0.0}
+    image: manticoresearch/manticore:32.1.3
     depends_on:
       manticore01:
         condition: service_healthy

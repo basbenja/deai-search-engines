@@ -3,7 +3,7 @@ amazon_esci_data
 
 .venv
 
-# vscode extension
 .history
 CLAUDE.md
 .claudes
+.env
