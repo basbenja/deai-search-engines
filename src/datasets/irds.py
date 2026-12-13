@@ -9,7 +9,7 @@ from itertools import islice
 
 import ir_datasets
 
-from src.datasets_definitions.base import Dataset, Qrels, Query
+from src.datasets.base import Dataset, Qrels, Query
 from src.engines.base import Document
 from src.engines.schema import Field, FieldType, Language, TableSchema
 

@@ -2,7 +2,7 @@ import os
 from collections import Counter
 from pprint import pprint
 
-from src.datasets_definitions.irds_dbpedia_entity import dbpedia_entity
+from src.datasets.irds_dbpedia_entity import dbpedia_entity
 
 ds = dbpedia_entity()
 

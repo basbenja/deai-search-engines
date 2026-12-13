@@ -17,7 +17,7 @@ from src.benchmark.metrics import (
     recall_at_k,
     reciprocal_rank,
 )
-from src.datasets_definitions.base import Dataset, Qrels
+from src.datasets.base import Dataset, Qrels
 from src.engines.base import SearchEngine
 
 
