@@ -176,6 +176,8 @@ How it works, step by step:
 
 Before setup, the orchestrator creates `results/<experiment_name>/<execution_id>/` and writes the resolved settings to `config.json`. Each run gets a unique directory. `metadata.json` records the execution ID, experiment name, UTC timestamps, status, and any error. It starts as `running`, changes to `completed` after saving and cleanup, and records `failed` for exceptions or `incomplete` for interruptions the process can handle. An abrupt process exit can leave the record as `running`.
 
+The metadata also captures the benchmark runner's host hardware, Python and Docker client versions, and Git state. It records configured container limits and replication under `deployment`, observed server version and selected cluster details under `engine`, and the selected query families and document counts under `dataset`. These snapshots are collected outside the benchmark timers. Unavailable values are `null`. Error records contain the exception type and stack locations because raw messages can contain connection details.
+
 If `up --wait` fails, the orchestrator prints the last 100 lines of the failing service's logs before raising, so container crashes (e.g. a data directory with an incompatible cluster state) are visible instead of a bare timeout.
 
 ## Running a queue of experiments (`run_experiments`)

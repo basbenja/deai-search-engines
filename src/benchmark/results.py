@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from src.benchmark.metadata import deployment_metadata, execution_environment, host_metadata
+
 if TYPE_CHECKING:
     from src.benchmark.runner import BenchmarkResult
     from src.load_config import Settings
@@ -32,7 +34,9 @@ def _write_json(path: Path, data: dict) -> None:
 
 
 @contextmanager
-def record_execution(config: "Settings", results_dir: Path) -> Iterator[Path]:
+def record_execution(
+    config: "Settings", results_dir: Path, *, metadata: dict | None = None
+) -> Iterator[Path]:
     """Create the execution record before setup and finalize it on exit."""
     experiment_name = config.runner.experiment_name
     started_at = datetime.now(UTC)
@@ -41,26 +45,45 @@ def record_execution(config: "Settings", results_dir: Path) -> Iterator[Path]:
     out_dir.mkdir(parents=True)
 
     metadata_file = out_dir / "metadata.json"
-    metadata = {
-        "experiment_name": experiment_name,
-        "execution_id": execution_id,
-        "started_at": started_at.isoformat(),
-        "ended_at": None,
-        "status": "running",
-    }
+    if metadata is None:
+        metadata = {}
+    metadata.update(
+        experiment_name=experiment_name,
+        execution_id=execution_id,
+        started_at=started_at.isoformat(),
+        ended_at=None,
+        status="running",
+    )
     _write_json(metadata_file, metadata)
     logger.info("Execution directory: %s", out_dir.resolve())
 
     try:
         _write_json(out_dir / "config.json", config.model_dump(mode="json"))
+        metadata.update(
+            host=host_metadata(),
+            environment=execution_environment(),
+            deployment=deployment_metadata(config),
+            engine={"name": config.runner.engine, "version": None, "info": None},
+            dataset={
+                "identifier": None,
+                "query_families": None,
+                "query_count": None,
+                "requested_documents": config.runner.doc_limit,
+                "indexed_documents": None,
+            },
+        )
+        _write_json(metadata_file, metadata)
         yield out_dir
     except BaseException as error:
         metadata["status"] = "failed" if isinstance(error, Exception) else "incomplete"
         metadata["ended_at"] = datetime.now(UTC).isoformat()
+        # Exception messages and source lines can contain connection details.
         metadata["error"] = {
             "type": type(error).__name__,
-            "message": str(error),
-            "traceback": "".join(traceback.format_exception(error)),
+            "traceback": "".join(traceback.format_list([
+                (frame.filename, frame.lineno, frame.name, None)
+                for frame in traceback.extract_tb(error.__traceback__)
+            ])),
         }
         try:
             _write_json(metadata_file, metadata)

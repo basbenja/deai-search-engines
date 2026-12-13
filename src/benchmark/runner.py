@@ -4,6 +4,7 @@
     print(result.summary())
 """
 
+import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -19,6 +20,8 @@ from src.benchmark.metrics import (
 )
 from src.datasets.base import Dataset, Qrels
 from src.engines.base import SearchEngine
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -163,10 +166,16 @@ def run_benchmark(
     runs = run_queries(engine, dataset, table, k, repetitions, warmup)
     relevance = evaluate(runs, dataset.qrels(), k)
 
+    try:
+        engine_info = engine.info()
+    except Exception:
+        logger.warning("Could not read optional engine metadata from %s", engine.name)
+        engine_info = {}
+
     return BenchmarkResult(
         engine=engine.name,
         dataset=dataset.name,
-        engine_info=engine.info(),
+        engine_info=engine_info,
         indexing=indexing,
         runs=runs,
         relevance=relevance,

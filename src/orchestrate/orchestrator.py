@@ -4,6 +4,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from src.benchmark.metadata import observed_engine_metadata
 from src.benchmark.results import record_execution, save_results
 from src.benchmark.runner import run_benchmark
 from src.engines.elasticsearch import ElasticsearchEngine
@@ -100,7 +101,8 @@ def _get_service_name(engine, config):
 
 
 def run_experiment(config: Settings, results_dir: str | Path = "results") -> Path:
-    with record_execution(config, Path(results_dir)) as out_dir:
+    metadata = {}
+    with record_execution(config, Path(results_dir), metadata=metadata) as out_dir:
         engine = config.runner.engine
         base_compose_file = _get_compose_file(engine)
         override_file = _generate_override(engine, config)
@@ -119,11 +121,22 @@ def run_experiment(config: Settings, results_dir: str | Path = "results") -> Pat
                 docker.run_setup()
 
             with _get_client(engine, config) as client:
+                manticore_cluster = None
+                if isinstance(client, ManticoreEngine):
+                    manticore_cluster = client.cluster
+                    metadata["deployment"]["manticore_replication"] = {
+                        "enabled": manticore_cluster is not None,
+                        "cluster_name": manticore_cluster,
+                    }
                 wait_until_ready(
                     client,
                     timeout=config.docker.startup_timeout,
                 )
                 dataset = load_dataset(config)
+                metadata["dataset"].update(
+                    identifier=dataset.name,
+                    query_families=getattr(dataset, "query_prefixes", None),
+                )
 
                 result = run_benchmark(
                     engine=client,
@@ -137,6 +150,12 @@ def run_experiment(config: Settings, results_dir: str | Path = "results") -> Pat
                     batch_size=config.runner.batch_size,
                 )
 
+                metadata["engine"] = observed_engine_metadata(result, manticore_cluster)
+                metadata["dataset"].update(
+                    identifier=result.dataset,
+                    query_count=len(result.relevance),
+                    indexed_documents=result.indexing.docs if result.indexing is not None else None,
+                )
                 save_results(result, out_dir)
         finally:
             if config.docker.shutdown_after_run:
