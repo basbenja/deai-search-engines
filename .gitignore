@@ -1,11 +1,27 @@
 data
 amazon_esci_data
-
+datasets
 .venv
 
 .history
 CLAUDE.md
 .claudes
 .env
+.vscode
 
 __pycache__
+# Generated compose overrides (one per experiment run)
+infra/generated/
+
+results/
+# Keep the (empty) engine data roots tracked via .gitkeep so a fresh clone
+# has user-owned directories; otherwise Docker creates them as root on first
+# `compose up` and the orchestrator cannot write experiment dirs into them.
+!infra/elasticsearch/data/
+!infra/elasticsearch/data/.gitkeep
+!infra/manticoresearch/data/
+!infra/manticoresearch/data/.gitkeep
+infra/elasticsearch/data/*
+!infra/elasticsearch/data/.gitkeep
+infra/manticoresearch/data/*
+!infra/manticoresearch/data/.gitkeep

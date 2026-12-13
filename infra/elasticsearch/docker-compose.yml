@@ -7,16 +7,12 @@ services:
     network_mode: none
     # Docker creates missing bind-mount directories as root. Both Elasticsearch
     # and Kibana need these directories to be writable by UID 1000.
-    entrypoint: ["chown", "1000:0"]
-    command:
-      - /data/esdata01
-      - /data/esdata02
-      - /data/esdata03
-      - /data/kibanadata
+    # ES_DATA_ROOT selects the data root: "manual" (default, human-run cluster)
+    # or "experiments/<experiment_name>" when launched by the orchestrator.
+    # chown whatever data dirs exist: a 1-node experiment only has esdata01.
+    entrypoint: ["sh", "-c", "chown -R 1000:0 /data/es /data/kibanadata"]
     volumes:
-      - ./data/esdata01:/data/esdata01
-      - ./data/esdata02:/data/esdata02
-      - ./data/esdata03:/data/esdata03
+      - ./data/${ES_DATA_ROOT:-manual}:/data/es
       - ./data/kibanadata:/data/kibanadata
     restart: "no"
 
@@ -26,21 +22,19 @@ services:
         condition: service_completed_successfully
     image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
     volumes:
-      - ./data/esdata01:/usr/share/elasticsearch/data
+      - ./data/${ES_DATA_ROOT:-manual}/esdata01:/usr/share/elasticsearch/data
     ports:
       # Port to expose Elasticsearch HTTP API to the host
       - 9200:9200
     environment:
-      - node.name=es01
-      - cluster.name=docker-cluster
-      - cluster.initial_master_nodes=es01,es02,es03
-      - discovery.seed_hosts=es02,es03
-      - bootstrap.memory_lock=true
-      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms256m -Xmx256m}
-      - xpack.security.enabled=false
-      - xpack.license.self_generated.type=basic
-      - xpack.ml.use_auto_machine_memory_percent=true
-    mem_limit: 1g
+      node.name: es01
+      cluster.name: docker-cluster
+      cluster.initial_master_nodes: ${ES_INITIAL_MASTER_NODES:-es01,es02,es03}
+      discovery.seed_hosts: ${ES_DISCOVERY_SEED_HOSTS:-es01,es02,es03}
+      bootstrap.memory_lock: "true"
+      ES_JAVA_OPTS: ${ES_JAVA_OPTS:--Xms256m -Xmx256m}
+      xpack.security.enabled: "false"
+    # mem_limit: 1g
     ulimits:
       memlock:
         soft: -1
@@ -60,18 +54,16 @@ services:
       - es01
     image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
     volumes:
-      - ./data/esdata02:/usr/share/elasticsearch/data
+      - ./data/${ES_DATA_ROOT:-manual}/esdata02:/usr/share/elasticsearch/data
     environment:
-      - node.name=es02
-      - cluster.name=docker-cluster
-      - cluster.initial_master_nodes=es01,es02,es03
-      - discovery.seed_hosts=es01,es03
-      - bootstrap.memory_lock=true
-      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms256m -Xmx256m}
-      - xpack.security.enabled=false
-      - xpack.license.self_generated.type=basic
-      - xpack.ml.use_auto_machine_memory_percent=true
-    mem_limit: 1g
+      node.name: es02
+      cluster.name: docker-cluster
+      cluster.initial_master_nodes: ${ES_INITIAL_MASTER_NODES:-es01,es02,es03}
+      discovery.seed_hosts: ${ES_DISCOVERY_SEED_HOSTS:-es01,es02,es03}
+      bootstrap.memory_lock: "true"
+      ES_JAVA_OPTS: ${ES_JAVA_OPTS:--Xms256m -Xmx256m}
+      xpack.security.enabled: "false"
+    # mem_limit: 1g
     ulimits:
       memlock:
         soft: -1
@@ -91,18 +83,16 @@ services:
       - es02
     image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
     volumes:
-      - ./data/esdata03:/usr/share/elasticsearch/data
+      - ./data/${ES_DATA_ROOT:-manual}/esdata03:/usr/share/elasticsearch/data
     environment:
-      - node.name=es03
-      - cluster.name=docker-cluster
-      - cluster.initial_master_nodes=es01,es02,es03
-      - discovery.seed_hosts=es01,es02
-      - bootstrap.memory_lock=true
-      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms256m -Xmx256m}
-      - xpack.security.enabled=false
-      - xpack.license.self_generated.type=basic
-      - xpack.ml.use_auto_machine_memory_percent=true
-    mem_limit: 1g
+      node.name: es03
+      cluster.name: docker-cluster
+      cluster.initial_master_nodes: ${ES_INITIAL_MASTER_NODES:-es01,es02,es03}
+      discovery.seed_hosts: ${ES_DISCOVERY_SEED_HOSTS:-es01,es02,es03}
+      bootstrap.memory_lock: "true"
+      ES_JAVA_OPTS: ${ES_JAVA_OPTS:--Xms256m -Xmx256m}
+      xpack.security.enabled: "false"
+    # mem_limit: 1g
     ulimits:
       memlock:
         soft: -1
