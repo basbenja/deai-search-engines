@@ -75,13 +75,19 @@ services:
 
   setup:
     image: manticoresearch/manticore:32.1.3
-    # depends_on:
-    #   manticore01:
-    #     condition: service_healthy
-    #   manticore02:
-    #     condition: service_healthy
-    #   manticore03:
-    #     condition: service_healthy
+    # Manual runs: wait for every node before creating the cluster. The
+    # orchestrator bypasses this with `run --no-deps setup`, after `up --wait`.
+    depends_on:
+      manticore01:
+        condition: service_healthy
+      manticore02:
+        condition: service_healthy
+      manticore03:
+        condition: service_healthy
+    # Nodes to join for a manual run. The orchestrator's generated override
+    # replaces this (empty string for a 1-node experiment).
+    environment:
+      MANTICORE_NODES: "manticore02 manticore03"
     networks:
       - manticore
     volumes:
