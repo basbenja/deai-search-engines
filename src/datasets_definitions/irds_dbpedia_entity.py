@@ -1,4 +1,4 @@
-from src.datasets.irds import IRDataset
+from src.datasets_definitions.irds import IRDataset
 from src.engines.schema import Field, FieldType, Language, TableSchema
 
 # DBpedia-Entity --------------------------------------------------------------
