@@ -43,9 +43,11 @@ def reciprocal_rank(ranking: Sequence[str], judged: Mapping[str, int], k: int) -
     return 0.0
 
 
-def latency_stats(values_ms: Sequence[float]) -> dict[str, float]:
+def latency_stats(values_ms: Sequence[float]) -> dict[str, float | None]:
     """Mean and percentiles of a list of latencies, in ms."""
     values = np.asarray(values_ms, dtype=float)
+    if not values.size or not np.isfinite(values).all():
+        return dict.fromkeys(("mean", "p50", "p95", "p99"))
     return {
         "mean": float(values.mean()),
         "p50": float(np.percentile(values, 50)),

@@ -101,6 +101,9 @@ def _get_service_name(engine, config):
         return f"manticore0{config.manticoresearch.nodes}"
 
 
+# This already coordinates setup, the workload, persistence, and cleanup.
+# Keep benchmark logic in the runner, adapters, or persistence helpers.
+# A small refactor may be worthwhile if the lifecycle grows.
 def run_experiment(config: Settings, results_dir: str | Path = "results") -> Path:
     experiment_start = time.perf_counter()
     metadata = {}
@@ -147,6 +150,9 @@ def run_experiment(config: Settings, results_dir: str | Path = "results") -> Pat
                     query_families=getattr(dataset, "query_prefixes", None),
                 )
 
+                def record_query_count(count: int) -> None:
+                    metadata["dataset"]["query_count"] = count
+
                 result = run_benchmark(
                     engine=client,
                     dataset=dataset,
@@ -158,12 +164,12 @@ def run_experiment(config: Settings, results_dir: str | Path = "results") -> Pat
                     doc_limit=config.runner.doc_limit,
                     batch_size=config.runner.batch_size,
                     prepare_dataset=False,
+                    on_query_count=record_query_count,
                 )
 
                 metadata["engine"] = observed_engine_metadata(result, manticore_cluster)
                 metadata["dataset"].update(
                     identifier=result.dataset,
-                    query_count=len(result.relevance),
                     indexed_documents=result.indexing.docs if result.indexing is not None else None,
                 )
                 save_results(result, out_dir, include_summary=False)

@@ -2,13 +2,14 @@
 
 import json
 import logging
+import math
 import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from numbers import Integral, Real
 from pathlib import Path
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
 from src.benchmark.metadata import deployment_metadata, execution_environment, host_metadata
 
@@ -27,9 +28,24 @@ def _experiment_dir(results_dir: Path, experiment_name: str) -> Path:
     return results_dir / safe_name
 
 
+def _json_value(value):
+    if isinstance(value, dict):
+        return {key: _json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_value(item) for item in value]
+    if isinstance(value, Integral):
+        return value if isinstance(value, int) else int(value)
+    if isinstance(value, Real):
+        return float(value) if math.isfinite(value) else None
+    return value
+
+
 def _write_json(path: Path, data: dict) -> None:
     temp = path.with_suffix(".json.tmp")
-    temp.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+    temp.write_text(
+        json.dumps(_json_value(data), indent=2, default=str, allow_nan=False),
+        encoding="utf-8",
+    )
     temp.replace(path)
 
 
@@ -40,7 +56,7 @@ def record_execution(
     """Create the execution record before setup and finalize it on exit."""
     experiment_name = config.runner.experiment_name
     started_at = datetime.now(UTC)
-    execution_id = f"{started_at:%Y%m%d-%H%M%S-%f}-{uuid4().hex}"
+    execution_id = f"{started_at:%Y%m%d-%H%M%S-%f}"
     out_dir = _experiment_dir(results_dir, experiment_name) / execution_id
     out_dir.mkdir(parents=True)
 

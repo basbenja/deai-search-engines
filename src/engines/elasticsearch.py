@@ -129,8 +129,9 @@ class ElasticsearchEngine(SearchEngine):
         success, _ = helpers.bulk(self.client, actions, chunk_size=batch_size)
         return success
 
-    def make_searchable(self, table: str) -> None:
+    def make_searchable(self, table: str) -> bool:
         self.client.indices.refresh(index=table)
+        return True
 
     def update(self, table: str, doc_id: DocId, fields: Document) -> None:
         self.client.update(index=table, id=doc_id, doc=fields, refresh="wait_for")

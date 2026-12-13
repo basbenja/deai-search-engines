@@ -174,9 +174,9 @@ How it works, step by step:
 5. **Benchmark and results**. `run_benchmark(...)` writes `runs.parquet`, `relevance.parquet`, and `summary.json` in the execution directory.
 6. **Cleanup**: closes the engine client and, if `shutdown_after_run = true`, runs `docker compose down`.
 
-Before setup, the orchestrator creates `results/<experiment_name>/<execution_id>/` and writes the resolved settings to `config.json`. Each run gets a unique directory. `metadata.json` records the execution ID, experiment name, UTC timestamps, status, and any error. It starts as `running`, changes to `completed` after saving and cleanup, and records `failed` for exceptions or `incomplete` for interruptions the process can handle. An abrupt process exit can leave the record as `running`.
+Before setup, the orchestrator creates `results/<experiment_name>/<execution_id>/` and writes the resolved settings to `config.json`. The execution ID is a UTC timestamp with microsecond precision, for example `20261213-125309-918250`. `metadata.json` records the execution ID, experiment name, UTC timestamps, status, and any error. It starts as `running`, changes to `completed` after saving and cleanup, and records `failed` for exceptions or `incomplete` for interruptions the process can handle. An abrupt process exit can leave the record as `running`.
 
-The metadata also captures the benchmark runner's host hardware, Python and Docker client versions, and Git state. It records configured container limits and replication under `deployment`, observed server version and selected cluster details under `engine`, and the selected query families and document counts under `dataset`. These snapshots are collected outside the benchmark timers. Unavailable values are `null`. Error records contain the exception type and stack locations because raw messages can contain connection details.
+The metadata also captures the benchmark runner's host hardware, Python and Docker client versions, and Git state. It records configured container limits and replication under `deployment`, observed server version and selected cluster details under `engine`, and query families, workload query count, and document counts under `dataset`. These snapshots are collected outside the benchmark timers. Unavailable values are `null`. Error records contain the exception type and stack locations because raw messages can contain connection details.
 
 ### Stage timings
 
@@ -188,15 +188,17 @@ The stage durations in `summary.json` use `time.perf_counter()` and are stored i
 | `dataset_initialization_seconds` | From loading the dataset adapter through probing its document stream. For DBpedia-Entity, this builds the local document cache on first use. |
 | `table_creation_seconds` | From dropping the existing table or index through creating its replacement. |
 | `bulk_ingestion_seconds` | From opening the ingestion stream through acknowledgment of the final bulk batch. Reading and converting documents, serializing requests, and sending them are included. Documents are streamed in batches. |
-| `post_ingestion_readiness_seconds` | From the final bulk acknowledgment through the explicit Elasticsearch refresh, where applicable, and a successful count check. Manticore validates the count immediately after its real-time writes. |
+| `visibility_operation_seconds` | After the final bulk acknowledgment through the explicit Elasticsearch refresh. Zero for Manticore. |
+| `count_validation_seconds` | From the end of the refresh for Elasticsearch, or the final bulk acknowledgment for Manticore, through successful count validation. |
+| `post_ingestion_readiness_seconds` | The sum of visibility operation time and count validation time. |
 | `warmup_seconds` | The discarded warm-up passes. A disabled warm-up is zero. |
-| `measured_queries_seconds` | All measured passes, including ranking extraction and building the runs table. Per-query latency samples still cover the adapter search call. |
+| `measured_queries_seconds` | All measured passes through ranking extraction for the last query. The timer stops before Pandas builds the runs table. Per-query latency samples still cover the adapter search call. |
 | `relevance_evaluation_seconds` | From reading the relevance judgments through building the relevance results. |
 | `infrastructure_cleanup_seconds` | From closing the engine client through Docker shutdown when enabled. |
 | `benchmark_total_seconds` | From the start of the index and query workload through relevance evaluation. This includes query-list loading and excludes dataset cache preparation and the engine metadata lookup. |
 | `experiment_total_seconds` | From entering the orchestrator through benchmark output table writes, cleanup, and summary calculation. The timestamp is taken before the final summary and metadata file writes. |
 
-`bulk_docs_per_second` divides the indexed count by bulk ingestion time. `search_ready_docs_per_second` divides it by bulk ingestion plus readiness and count validation. The legacy `index_seconds` and `index_docs_per_s` still cover ingestion and any explicit refresh, with their original rounding. Indexing fields are omitted when the runner reuses an existing index.
+`bulk_docs_per_second` divides the indexed count by bulk ingestion time. `search_ready_docs_per_second` divides it by bulk ingestion plus `post_ingestion_readiness_seconds`. The legacy `index_seconds` and `index_docs_per_s` still cover ingestion and any explicit refresh, with their original rounding. Indexing fields are omitted when the runner reuses an existing index.
 
 If `up --wait` fails, the orchestrator prints the last 100 lines of the failing service's logs before raising, so container crashes (e.g. a data directory with an incompatible cluster state) are visible instead of a bare timeout.
 

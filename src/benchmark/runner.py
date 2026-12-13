@@ -5,7 +5,9 @@
 """
 
 import logging
+import math
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,6 +33,8 @@ class IndexingResult:
     table_creation_seconds: float | None = None
     bulk_ingestion_seconds: float | None = None
     post_ingestion_readiness_seconds: float | None = None
+    visibility_operation_seconds: float | None = None
+    count_validation_seconds: float | None = None
 
     @property
     def docs_per_second(self) -> float:
@@ -53,8 +57,9 @@ class BenchmarkResult:
         if self.indexing is not None:
             summary["index_docs"] = self.indexing.docs
             summary["index_seconds"] = round(self.indexing.seconds, 1)
+            rate = self.indexing.docs_per_second if self.indexing.seconds > 0 else None
             summary["index_docs_per_s"] = (
-                round(self.indexing.docs_per_second) if self.indexing.seconds > 0 else None
+                round(rate) if rate is not None and math.isfinite(rate) else None
             )
             bulk = self.indexing.bulk_ingestion_seconds
             readiness = self.indexing.post_ingestion_readiness_seconds
@@ -64,17 +69,19 @@ class BenchmarkResult:
                     table_creation_seconds=self.indexing.table_creation_seconds,
                     bulk_ingestion_seconds=bulk,
                     post_ingestion_readiness_seconds=readiness,
+                    visibility_operation_seconds=self.indexing.visibility_operation_seconds,
+                    count_validation_seconds=self.indexing.count_validation_seconds,
                     bulk_docs_per_second=self.indexing.docs / bulk if bulk > 0 else None,
                     search_ready_docs_per_second=self.indexing.docs / ready if ready > 0 else None,
                 )
         summary.update(self.timings)
-        for name, value in latency_stats(self.runs["client_ms"]).items():
-            summary[f"client_ms_{name}"] = round(value, 2)
-        if self.runs["server_ms"].notna().all():
-            for name, value in latency_stats(self.runs["server_ms"]).items():
-                summary[f"server_ms_{name}"] = round(value, 2)
+        for column in ("client_ms", "server_ms"):
+            values = self.runs[column]
+            for name, value in latency_stats(values if values.notna().all() else []).items():
+                summary[f"{column}_{name}"] = round(value, 2) if value is not None else None
         for metric in self.relevance.columns.drop("query_id"):
-            summary[metric] = round(float(self.relevance[metric].mean()), 4)
+            mean = self.relevance[metric].mean()
+            summary[metric] = round(float(mean), 4) if pd.notna(mean) else None
         # Same ranking in every repetition of a query
         rankings = self.runs.groupby("query_id")["ranking"].apply(lambda r: r.map(tuple).nunique())
         summary["deterministic_queries"] = f"{(rankings == 1).sum()}/{len(rankings)}"
@@ -100,18 +107,23 @@ def index_dataset(
     inserted = engine.bulk_insert_acknowledged(table, dataset.docs(limit=doc_limit), batch_size)
     bulk_end = time.perf_counter()
 
-    engine.make_searchable(table)
-    searchable_at = time.perf_counter()
+    searchable_at = time.perf_counter() if engine.make_searchable(table) else bulk_end
     count = engine.count(table)
+    # Check stored documents against acknowledged inserts. A short input stream
+    # can still yield fewer documents than configured.
     if count != inserted:
         raise RuntimeError(f"{engine.name}: inserted {inserted} docs but the table has {count}")
     validated_at = time.perf_counter()
+    visibility_seconds = searchable_at - bulk_end
+    count_seconds = validated_at - searchable_at
     return IndexingResult(
         docs=inserted,
         seconds=searchable_at - bulk_start,
         table_creation_seconds=bulk_start - creation_start,
         bulk_ingestion_seconds=bulk_end - bulk_start,
-        post_ingestion_readiness_seconds=validated_at - bulk_end,
+        post_ingestion_readiness_seconds=visibility_seconds + count_seconds,
+        visibility_operation_seconds=visibility_seconds,
+        count_validation_seconds=count_seconds,
     )
 
 
@@ -124,6 +136,7 @@ def run_queries(
     warmup: int = 1,
     *,
     timings: dict[str, float] | None = None,
+    on_query_count: Callable[[int], None] | None = None,
 ) -> pd.DataFrame:
     """Run every query `warmup` times (discarded), then `repetitions` times (timed).
 
@@ -131,6 +144,8 @@ def run_queries(
     twice in a row. Hits return only the dataset's id field.
     """
     queries = dataset.queries()
+    if on_query_count is not None:
+        on_query_count(len(queries))
 
     def search(text: str):
         return engine.search(table, text, limit=k, source=[dataset.id_field])
@@ -156,10 +171,9 @@ def run_queries(
                 "server_ms": result.took_ms,
                 "ranking": [hit.doc[dataset.id_field] for hit in result.hits],
             })
-    runs = pd.DataFrame(rows)
     if timings is not None:
         timings["measured_queries_seconds"] = time.perf_counter() - queries_start
-    return runs
+    return pd.DataFrame(rows)
 
 
 def evaluate(runs: pd.DataFrame, qrels: Qrels, k: int = 10) -> pd.DataFrame:
@@ -190,6 +204,7 @@ def run_benchmark(
     batch_size: int = 1000,
     *,
     prepare_dataset: bool = True,
+    on_query_count: Callable[[int], None] | None = None,
 ) -> BenchmarkResult:
     """Index (unless `reindex` is False and the table exists), query and evaluate.
 
@@ -207,7 +222,9 @@ def run_benchmark(
         indexing = index_dataset(engine, dataset, table, doc_limit, batch_size)
 
     timings = {}
-    runs = run_queries(engine, dataset, table, k, repetitions, warmup, timings=timings)
+    runs = run_queries(
+        engine, dataset, table, k, repetitions, warmup, timings=timings, on_query_count=on_query_count
+    )
     evaluation_start = time.perf_counter()
     relevance = evaluate(runs, dataset.qrels(), k)
     benchmark_end = time.perf_counter()

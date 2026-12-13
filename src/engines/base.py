@@ -84,8 +84,9 @@ class SearchEngine(ABC):
         """Insert documents, deferring any separate search visibility operation."""
         return self.bulk_insert(table, docs, batch_size)
 
-    def make_searchable(self, table: str) -> None:
-        """Publish acknowledged writes if the engine requires an extra operation."""
+    def make_searchable(self, table: str) -> bool:
+        """Publish acknowledged writes and report whether an operation was required."""
+        return False
 
     @abstractmethod
     def update(self, table: str, doc_id: DocId, fields: Document) -> None:
