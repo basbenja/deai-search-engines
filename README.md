@@ -175,3 +175,52 @@ How it works, step by step:
 6. **Cleanup**: closes the engine client and, if `shutdown_after_run = true`, runs `docker compose down`.
 
 If `up --wait` fails, the orchestrator prints the last 100 lines of the failing service's logs before raising, so container crashes (e.g. a data directory with an incompatible cluster state) are visible instead of a bare timeout.
+
+## Running a queue of experiments (`run_experiments`)
+
+`src/orchestrate/run_experiments.py` runs several experiments sequentially (engines use fixed host ports, so they cannot run in parallel on one machine). Each experiment is fully isolated: its own compose project, its own data directories and its own results folder.
+
+### Defining experiments
+
+Experiments are TOML files in `experiments/` (one file per experiment, kept in git). Each file contains **only the values that differ from the base `config.toml`**; they are deep-merged over it section by section, so you never repeat `k`, `repetitions`, etc.:
+
+```toml
+# experiments/es_3node.toml
+[runner]
+engine = "elasticsearch"
+doc_limit = 50_000
+
+[elasticsearch]
+nodes = 3
+```
+
+The **file name is the experiment's identifier** (source of truth). It is used as the CLI name, the compose project name, the data directory name and the results folder name. If a file declares `experiment_name` and it does not match the file name, that experiment is skipped with an error explaining how to fix it (rename the file, or remove/fix `experiment_name`).
+
+### Running
+
+From the repository root:
+
+```bash
+uv run python -m src.orchestrate.run_experiments                 # DEFAULT: all pending experiments
+uv run python -m src.orchestrate.run_experiments es_3node        # only this one
+uv run python -m src.orchestrate.run_experiments es_3node mc_3node
+uv run python -m src.orchestrate.run_experiments --force         # re-run even if results exist
+uv run python -m src.orchestrate.run_experiments --dry-run       # show what would run, run nothing
+```
+
+**Default behavior:** with no experiment names, it runs **every file in `experiments/` that does not have results yet** — an experiment is considered done when `results/<experiment_name>/` exists. Already-executed experiments are skipped (with a log line saying where their results are); `--force` disables the skipping and re-runs everything selected, logging that previous results exist (they are not deleted: each run writes a new timestamped folder under `results/<experiment_name>/`).
+
+Other options: `--experiments-dir` (default `experiments/`), `--results-dir` (default `results/`).
+
+Use `--dry-run` before a real run to check the queue without starting any Docker container:
+
+```
+Would run (pending):
+  - es_3node
+Would skip (already have results):
+  - es_1node  (results/es_1node/20261213-114950)
+```
+
+### Output
+
+At the end of a run it prints: a comparison table of the executed experiments (engine, ndcg@10, p@10, recall@10, mrr, latency mean/p99, read from each `summary.json`), the experiments that were **not executed** (with the reason and a fix hint, e.g. a file/`experiment_name` mismatch or a failed run — one failure does not stop the queue), and the experiments **already executed** that were skipped (with the path to their latest results).

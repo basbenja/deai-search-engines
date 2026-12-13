@@ -1,0 +1,8 @@
+# Manticore, 1 node
+[runner]
+engine = "manticoresearch"
+doc_limit = 2_000
+repetitions = 2
+
+[manticoresearch]
+nodes = 1
