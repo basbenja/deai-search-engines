@@ -1,11 +1,9 @@
 import json
 import logging
-import os
-from datetime import datetime
-from pathlib import Path
-from pprint import pprint
 
+from datetime import datetime
 from dotenv import load_dotenv
+from pathlib import Path
 
 from src.benchmark.runner import run_benchmark
 from src.engines.elasticsearch import ElasticsearchEngine
@@ -22,7 +20,6 @@ from src.orchestrate.engine_manager import (
 logger = logging.getLogger(__name__)
 
 def _get_client(engine_name: str, config):
-    
     logger.info(f"Getting client for engine: {engine_name}")
     if engine_name == "elasticsearch":
         shards = config.elasticsearch.shards
@@ -145,18 +142,16 @@ def run_experiment():
     client = None
     try:
         # 4. Start engine
-
         docker.start(service_name=service_name)
         if engine == "manticoresearch":
             docker.run_setup()
-        
+
         client = _get_client(engine, config)
         # Wait until the engine is ready
         wait_until_ready(
             client,
             timeout=config.docker.startup_timeout,
         )
-        
         dataset = load_dataset(config)
 
         result = run_benchmark(
@@ -173,13 +168,10 @@ def run_experiment():
 
         _save_results(result, config)
 
-
-
     finally:
         # 9. Cleanup
         if client is not None:
             client.close()
-            
 
         if config.docker.shutdown_after_run:
             docker.stop()

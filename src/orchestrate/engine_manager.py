@@ -6,22 +6,17 @@ from logging import getLogger
 logger = getLogger(__name__)
 
 def wait_until_ready(client, timeout=120, interval=2):
-
     start_time = time.monotonic()
-
     while time.monotonic() - start_time < timeout:
-
         try:
             if client.ping():
                 logger.info(f"{client.name} is ready!")
                 return
-
         except Exception as e:
             logger.warning(f"ping failed: {e}")
 
         logger.info("Waiting for engine to be ready...")
         time.sleep(interval)
-
     raise TimeoutError(
         f"{client.name} did not become ready within {timeout} seconds"
     )

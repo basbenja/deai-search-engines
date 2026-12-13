@@ -1,11 +1,10 @@
 import os
 import subprocess
-from pathlib import Path
-import yaml
+
 from logging import getLogger
+from pathlib import Path
 
 logger = getLogger(__name__)
-
 
 class DockerManager:
 
@@ -83,4 +82,3 @@ class DockerManager:
             "setup",
             stream_logs=True,
         )
-    
