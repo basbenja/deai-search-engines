@@ -96,11 +96,18 @@ def record_execution(
         _write_json(metadata_file, metadata)
 
 
-def save_results(result: "BenchmarkResult", out_dir: Path) -> None:
+def save_results(
+    result: "BenchmarkResult", out_dir: Path, *, include_summary: bool = True
+) -> None:
     """Write the benchmark artifacts in the existing formats."""
     result.runs.to_parquet(out_dir / "runs.parquet")
     result.relevance.to_parquet(out_dir / "relevance.parquet")
-    _write_json(out_dir / "summary.json", result.summary())
+    if include_summary:
+        save_summary(result.summary(), out_dir)
+
+
+def save_summary(summary: dict, out_dir: Path) -> None:
+    _write_json(out_dir / "summary.json", summary)
 
 
 def _read_json_object(path: Path) -> dict | None:

@@ -115,13 +115,22 @@ class ElasticsearchEngine(SearchEngine):
         docs: Iterable[Document],
         batch_size: int = 1000,
     ) -> int:
+        inserted = self.bulk_insert_acknowledged(table, docs, batch_size)
+        self.make_searchable(table)
+        return inserted
+
+    def bulk_insert_acknowledged(
+        self, table: str, docs: Iterable[Document], batch_size: int = 1000
+    ) -> int:
         # The document goes under "_source" so its keys are never read as
         # bulk metadata (e.g. a field called "_id").
         actions = ({"_index": table, "_source": doc} for doc in docs)
         # Raises BulkIndexError if any document fails
         success, _ = helpers.bulk(self.client, actions, chunk_size=batch_size)
-        self.client.indices.refresh(index=table)
         return success
+
+    def make_searchable(self, table: str) -> None:
+        self.client.indices.refresh(index=table)
 
     def update(self, table: str, doc_id: DocId, fields: Document) -> None:
         self.client.update(index=table, id=doc_id, doc=fields, refresh="wait_for")

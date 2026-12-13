@@ -78,6 +78,15 @@ class SearchEngine(ABC):
     ) -> int:
         """Insert documents in batches. Return the number of documents inserted."""
 
+    def bulk_insert_acknowledged(
+        self, table: str, docs: Iterable[Document], batch_size: int = 1000
+    ) -> int:
+        """Insert documents, deferring any separate search visibility operation."""
+        return self.bulk_insert(table, docs, batch_size)
+
+    def make_searchable(self, table: str) -> None:
+        """Publish acknowledged writes if the engine requires an extra operation."""
+
     @abstractmethod
     def update(self, table: str, doc_id: DocId, fields: Document) -> None:
         """Update some fields of an existing document."""

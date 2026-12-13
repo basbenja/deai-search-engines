@@ -34,6 +34,11 @@ class IRDataset(Dataset):
         self.query_prefixes = query_prefixes
         self._dataset = ir_datasets.load(name)
 
+    def prepare_for_indexing(self) -> None:
+        # BEIR builds its on-disk docstore when the document iterator opens.
+        for _ in self.docs(limit=1):
+            pass
+
     def docs(self, limit: int | None = None) -> Iterator[Document]:
         fields = list(self.schema.fields)
         for doc in islice(self._dataset.docs_iter(), limit):

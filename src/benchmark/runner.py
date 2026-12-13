@@ -28,6 +28,9 @@ logger = logging.getLogger(__name__)
 class IndexingResult:
     docs: int
     seconds: float
+    table_creation_seconds: float | None = None
+    bulk_ingestion_seconds: float | None = None
+    post_ingestion_readiness_seconds: float | None = None
 
     @property
     def docs_per_second(self) -> float:
@@ -43,13 +46,28 @@ class BenchmarkResult:
     runs: pd.DataFrame       # one row per (query, repetition): latencies and ranking
     relevance: pd.DataFrame  # one row per query: relevance metrics
     params: dict[str, Any] = field(default_factory=dict)
+    timings: dict[str, float] = field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
         summary: dict[str, Any] = {"engine": self.engine, "dataset": self.dataset}
         if self.indexing is not None:
             summary["index_docs"] = self.indexing.docs
             summary["index_seconds"] = round(self.indexing.seconds, 1)
-            summary["index_docs_per_s"] = round(self.indexing.docs_per_second)
+            summary["index_docs_per_s"] = (
+                round(self.indexing.docs_per_second) if self.indexing.seconds > 0 else None
+            )
+            bulk = self.indexing.bulk_ingestion_seconds
+            readiness = self.indexing.post_ingestion_readiness_seconds
+            if bulk is not None and readiness is not None:
+                ready = bulk + readiness
+                summary.update(
+                    table_creation_seconds=self.indexing.table_creation_seconds,
+                    bulk_ingestion_seconds=bulk,
+                    post_ingestion_readiness_seconds=readiness,
+                    bulk_docs_per_second=self.indexing.docs / bulk if bulk > 0 else None,
+                    search_ready_docs_per_second=self.indexing.docs / ready if ready > 0 else None,
+                )
+        summary.update(self.timings)
         for name, value in latency_stats(self.runs["client_ms"]).items():
             summary[f"client_ms_{name}"] = round(value, 2)
         if self.runs["server_ms"].notna().all():
@@ -70,22 +88,31 @@ def index_dataset(
     doc_limit: int | None = None,
     batch_size: int = 1000,
 ) -> IndexingResult:
-    """(Re)create `table` and bulk insert the dataset's documents into it.
+    """Recreate the table, bulk insert from a prepared dataset, and verify visibility.
 
-    The time includes reading the documents from the dataset (same cost for
-    every engine) and, in Elasticsearch, the final refresh.
+    Bulk ingestion includes streaming documents and request serialization.
     """
+    creation_start = time.perf_counter()
     engine.drop_table(table)
     engine.create_table(table, dataset.schema)
+    bulk_start = time.perf_counter()
 
-    start = time.perf_counter()
-    inserted = engine.bulk_insert(table, dataset.docs(limit=doc_limit), batch_size)
-    seconds = time.perf_counter() - start
+    inserted = engine.bulk_insert_acknowledged(table, dataset.docs(limit=doc_limit), batch_size)
+    bulk_end = time.perf_counter()
 
+    engine.make_searchable(table)
+    searchable_at = time.perf_counter()
     count = engine.count(table)
     if count != inserted:
         raise RuntimeError(f"{engine.name}: inserted {inserted} docs but the table has {count}")
-    return IndexingResult(docs=inserted, seconds=seconds)
+    validated_at = time.perf_counter()
+    return IndexingResult(
+        docs=inserted,
+        seconds=searchable_at - bulk_start,
+        table_creation_seconds=bulk_start - creation_start,
+        bulk_ingestion_seconds=bulk_end - bulk_start,
+        post_ingestion_readiness_seconds=validated_at - bulk_end,
+    )
 
 
 def run_queries(
@@ -95,6 +122,8 @@ def run_queries(
     k: int = 10,
     repetitions: int = 5,
     warmup: int = 1,
+    *,
+    timings: dict[str, float] | None = None,
 ) -> pd.DataFrame:
     """Run every query `warmup` times (discarded), then `repetitions` times (timed).
 
@@ -106,11 +135,15 @@ def run_queries(
     def search(text: str):
         return engine.search(table, text, limit=k, source=[dataset.id_field])
 
+    warmup_start = time.perf_counter()
     for _ in range(warmup):
         for query in queries:
             search(query.text)
+    if timings is not None:
+        timings["warmup_seconds"] = time.perf_counter() - warmup_start if warmup > 0 else 0.0
 
     rows = []
+    queries_start = time.perf_counter()
     for repetition in range(repetitions):
         for query in queries:
             start = time.perf_counter()
@@ -123,7 +156,10 @@ def run_queries(
                 "server_ms": result.took_ms,
                 "ranking": [hit.doc[dataset.id_field] for hit in result.hits],
             })
-    return pd.DataFrame(rows)
+    runs = pd.DataFrame(rows)
+    if timings is not None:
+        timings["measured_queries_seconds"] = time.perf_counter() - queries_start
+    return runs
 
 
 def evaluate(runs: pd.DataFrame, qrels: Qrels, k: int = 10) -> pd.DataFrame:
@@ -152,6 +188,8 @@ def run_benchmark(
     reindex: bool = True,
     doc_limit: int | None = None,
     batch_size: int = 1000,
+    *,
+    prepare_dataset: bool = True,
 ) -> BenchmarkResult:
     """Index (unless `reindex` is False and the table exists), query and evaluate.
 
@@ -159,12 +197,22 @@ def run_benchmark(
     pipeline, but relevance metrics are then meaningless (most relevant
     documents are missing).
     """
+    should_index = reindex or not engine.table_exists(table)
+    if should_index and prepare_dataset:
+        dataset.prepare_for_indexing()
+
+    benchmark_start = time.perf_counter()
     indexing = None
-    if reindex or not engine.table_exists(table):
+    if should_index:
         indexing = index_dataset(engine, dataset, table, doc_limit, batch_size)
 
-    runs = run_queries(engine, dataset, table, k, repetitions, warmup)
+    timings = {}
+    runs = run_queries(engine, dataset, table, k, repetitions, warmup, timings=timings)
+    evaluation_start = time.perf_counter()
     relevance = evaluate(runs, dataset.qrels(), k)
+    benchmark_end = time.perf_counter()
+    timings["relevance_evaluation_seconds"] = benchmark_end - evaluation_start
+    timings["benchmark_total_seconds"] = benchmark_end - benchmark_start
 
     try:
         engine_info = engine.info()
@@ -180,4 +228,5 @@ def run_benchmark(
         runs=runs,
         relevance=relevance,
         params={"k": k, "repetitions": repetitions, "warmup": warmup, "doc_limit": doc_limit},
+        timings=timings,
     )

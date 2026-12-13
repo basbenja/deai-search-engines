@@ -1,11 +1,12 @@
 import logging
+import time
 
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 from src.benchmark.metadata import observed_engine_metadata
-from src.benchmark.results import record_execution, save_results
+from src.benchmark.results import record_execution, save_results, save_summary
 from src.benchmark.runner import run_benchmark
 from src.engines.elasticsearch import ElasticsearchEngine
 from src.engines.manticoresearch import ManticoreEngine
@@ -101,8 +102,10 @@ def _get_service_name(engine, config):
 
 
 def run_experiment(config: Settings, results_dir: str | Path = "results") -> Path:
+    experiment_start = time.perf_counter()
     metadata = {}
     with record_execution(config, Path(results_dir), metadata=metadata) as out_dir:
+        startup_start = time.perf_counter()
         engine = config.runner.engine
         base_compose_file = _get_compose_file(engine)
         override_file = _generate_override(engine, config)
@@ -115,12 +118,19 @@ def run_experiment(config: Settings, results_dir: str | Path = "results") -> Pat
             override_file=override_file,
             env=env,
         )
+        cleanup_start = None
         try:
             docker.start(service_name=service_name)
             if engine == "manticoresearch":
                 docker.run_setup()
 
             with _get_client(engine, config) as client:
+                wait_until_ready(
+                    client,
+                    timeout=config.docker.startup_timeout,
+                )
+                startup_seconds = time.perf_counter() - startup_start
+
                 manticore_cluster = None
                 if isinstance(client, ManticoreEngine):
                     manticore_cluster = client.cluster
@@ -128,11 +138,10 @@ def run_experiment(config: Settings, results_dir: str | Path = "results") -> Pat
                         "enabled": manticore_cluster is not None,
                         "cluster_name": manticore_cluster,
                     }
-                wait_until_ready(
-                    client,
-                    timeout=config.docker.startup_timeout,
-                )
+                dataset_start = time.perf_counter()
                 dataset = load_dataset(config)
+                dataset.prepare_for_indexing()
+                dataset_seconds = time.perf_counter() - dataset_start
                 metadata["dataset"].update(
                     identifier=dataset.name,
                     query_families=getattr(dataset, "query_prefixes", None),
@@ -148,6 +157,7 @@ def run_experiment(config: Settings, results_dir: str | Path = "results") -> Pat
                     reindex=True,
                     doc_limit=config.runner.doc_limit,
                     batch_size=config.runner.batch_size,
+                    prepare_dataset=False,
                 )
 
                 metadata["engine"] = observed_engine_metadata(result, manticore_cluster)
@@ -156,10 +166,23 @@ def run_experiment(config: Settings, results_dir: str | Path = "results") -> Pat
                     query_count=len(result.relevance),
                     indexed_documents=result.indexing.docs if result.indexing is not None else None,
                 )
-                save_results(result, out_dir)
+                save_results(result, out_dir, include_summary=False)
+                cleanup_start = time.perf_counter()
         finally:
-            if config.docker.shutdown_after_run:
-                docker.stop()
+            try:
+                if config.docker.shutdown_after_run:
+                    docker.stop()
+            finally:
+                if cleanup_start is not None:
+                    cleanup_seconds = time.perf_counter() - cleanup_start
+                    summary = result.summary()
+                    summary.update(
+                        infrastructure_startup_seconds=startup_seconds,
+                        dataset_initialization_seconds=dataset_seconds,
+                        infrastructure_cleanup_seconds=cleanup_seconds,
+                        experiment_total_seconds=time.perf_counter() - experiment_start,
+                    )
+                    save_summary(summary, out_dir)
 
     logger.info(f"Results saved to {out_dir.resolve()}")
     return out_dir
