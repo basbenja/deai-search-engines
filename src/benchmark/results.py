@@ -120,6 +120,8 @@ def save_results(
     attempts = result.attempts if result.attempts is not None else result.runs
     attempts.to_parquet(out_dir / "runs.parquet")
     result.relevance.to_parquet(out_dir / "relevance.parquet")
+    if result.judgment_coverage is not None:
+        result.judgment_coverage.to_parquet(out_dir / "judgment_coverage.parquet")
     if include_summary:
         save_summary(result.summary(), out_dir)
 

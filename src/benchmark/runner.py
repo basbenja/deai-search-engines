@@ -7,7 +7,7 @@
 import logging
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,6 +15,7 @@ import pandas as pd
 from elastic_transport import ConnectionTimeout
 from urllib3.exceptions import MaxRetryError, TimeoutError as UrllibTimeoutError
 
+from src.benchmark.coverage import judgment_coverage, summarize_coverage
 from src.benchmark.metrics import (
     latency_stats,
     ndcg_at_k,
@@ -23,7 +24,7 @@ from src.benchmark.metrics import (
     reciprocal_rank,
 )
 from src.datasets.base import Dataset, Qrels, Query
-from src.engines.base import SearchEngine
+from src.engines.base import Document, SearchEngine
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,7 @@ class IndexingResult:
     post_ingestion_readiness_seconds: float | None = None
     visibility_operation_seconds: float | None = None
     count_validation_seconds: float | None = None
+    indexed_positive_ids: set[str] | None = None
 
     @property
     def docs_per_second(self) -> float:
@@ -55,11 +57,12 @@ class BenchmarkResult:
     engine_info: dict[str, Any]
     indexing: IndexingResult | None
     runs: pd.DataFrame       # successful measured requests for statistical consumers
-    relevance: pd.DataFrame  # one row per query: relevance metrics
+    relevance: pd.DataFrame  # one row per successful measured query repetition
     params: dict[str, Any] = field(default_factory=dict)
     timings: dict[str, float] = field(default_factory=dict)
     attempts: pd.DataFrame | None = None  # includes warm-up and failed requests
     query_count: int | None = None
+    judgment_coverage: pd.DataFrame | None = None
 
     @property
     def expected_measured_requests(self) -> int:
@@ -72,6 +75,11 @@ class BenchmarkResult:
         return len(self.runs) == self.expected_measured_requests and (
             self.attempts is None or bool(self.attempts["success"].all())
         )
+
+    @property
+    def relevance_by_query(self) -> pd.DataFrame:
+        metrics = self.relevance.columns.drop(["query_id", "repetition"], errors="ignore")
+        return self.relevance.groupby("query_id", sort=False)[list(metrics)].mean().reset_index()
 
     def summary(self) -> dict[str, Any]:
         summary: dict[str, Any] = {"engine": self.engine, "dataset": self.dataset}
@@ -115,14 +123,30 @@ class BenchmarkResult:
             for name, value in latency_stats(values if values.notna().all() else []).items():
                 summary[f"{column}_{name}"] = round(value, 2) if value is not None else None
         summary["client_ms_median"] = summary["client_ms_p50"]
-        for metric in self.relevance.columns.drop("query_id"):
-            mean = self.relevance[metric].mean()
+        for metric, mean in self.relevance_by_query.drop(columns="query_id").mean().items():
             summary[metric] = round(float(mean), 4) if pd.notna(mean) else None
+        if self.judgment_coverage is not None:
+            observed = self.indexing is not None and self.indexing.indexed_positive_ids is not None
+            summary["judgment_coverage"] = summarize_coverage(self.judgment_coverage, observed)
+
         # A failed or missing repetition leaves determinism unknown for that query.
-        rankings = self.runs["ranking"].map(tuple).groupby(self.runs["query_id"]).agg(["size", "nunique"])
+        rankings = self.runs["ranking"].map(tuple)
+        stability = pd.DataFrame({
+            "query_id": self.runs["query_id"], "ranking": rankings, "membership": rankings.map(frozenset),
+        }).groupby("query_id").agg(
+            repetitions=("ranking", "size"), orders=("ranking", "nunique"), memberships=("membership", "nunique")
+        )
         if self.attempts is not None:
-            rankings = rankings[rankings["size"] == self.params["repetitions"]]
-        summary["deterministic_queries"] = f"{(rankings['nunique'] == 1).sum()}/{len(rankings)}"
+            stability = stability[stability["repetitions"] == self.params["repetitions"]]
+        identical = int((stability["orders"] == 1).sum())
+        reordered = int(((stability["memberships"] == 1) & (stability["orders"] > 1)).sum())
+        summary["deterministic_queries"] = f"{identical}/{len(stability)}"
+        summary["ranking_stability"] = {
+            "eligible_queries": len(stability),
+            "identical_rankings": identical,
+            "same_membership_different_order": reordered,
+            "different_membership": int((stability["memberships"] > 1).sum()),
+        }
         return summary
 
 
@@ -132,17 +156,35 @@ def index_dataset(
     table: str,
     doc_limit: int | None = None,
     batch_size: int = 1000,
+    *,
+    positive_doc_ids: set[str] | None = None,
 ) -> IndexingResult:
     """Recreate the table, bulk insert from a prepared dataset, and verify visibility.
 
     Bulk ingestion includes streaming documents and request serialization.
     """
+    indexed_positive_ids: set[str] = set()
+    streamed_docs = 0
+    id_field = dataset.id_field
+
+    def track_positives(documents: Iterator[Document], wanted_ids: set[str]) -> Iterator[Document]:
+        nonlocal streamed_docs
+        for doc in documents:
+            streamed_docs += 1
+            doc_id = doc[id_field]
+            if doc_id in wanted_ids:
+                indexed_positive_ids.add(doc_id)
+            yield doc
+
     creation_start = time.perf_counter()
     engine.drop_table(table)
     engine.create_table(table, dataset.schema)
     bulk_start = time.perf_counter()
 
-    inserted = engine.bulk_insert_acknowledged(table, dataset.docs(limit=doc_limit), batch_size)
+    documents = dataset.docs(limit=doc_limit)
+    if positive_doc_ids:
+        documents = track_positives(documents, positive_doc_ids)
+    inserted = engine.bulk_insert_acknowledged(table, documents, batch_size)
     bulk_end = time.perf_counter()
 
     searchable_at = time.perf_counter() if engine.make_searchable(table) else bulk_end
@@ -154,6 +196,7 @@ def index_dataset(
     validated_at = time.perf_counter()
     visibility_seconds = searchable_at - bulk_end
     count_seconds = validated_at - searchable_at
+    coverage_observed = positive_doc_ids is not None and (not positive_doc_ids or streamed_docs == inserted)
     return IndexingResult(
         docs=inserted,
         seconds=searchable_at - bulk_start,
@@ -162,6 +205,7 @@ def index_dataset(
         post_ingestion_readiness_seconds=visibility_seconds + count_seconds,
         visibility_operation_seconds=visibility_seconds,
         count_validation_seconds=count_seconds,
+        indexed_positive_ids=indexed_positive_ids if coverage_observed else None,
     )
 
 
@@ -244,23 +288,23 @@ def run_queries(
 
 
 def evaluate(runs: pd.DataFrame, qrels: Qrels, k: int = 10) -> pd.DataFrame:
-    """Relevance metrics per query, from the first successful measured ranking."""
+    """Relevance metrics for every successful measured query repetition."""
     if "warmup" in runs:
         runs = runs.loc[~runs["warmup"]]
     if "success" in runs:
         runs = runs.loc[runs["success"]]
-    first = runs.sort_values("repetition", kind="stable").drop_duplicates("query_id")
     rows = []
-    for query_id, ranking in zip(first["query_id"], first["ranking"]):
+    for query_id, repetition, ranking in zip(runs["query_id"], runs["repetition"], runs["ranking"]):
         judged = qrels.get(query_id, {})
         rows.append({
             "query_id": query_id,
+            "repetition": repetition,
             f"ndcg@{k}": ndcg_at_k(ranking, judged, k),
             f"p@{k}": precision_at_k(ranking, judged, k),
             f"recall@{k}": recall_at_k(ranking, judged, k),
             "mrr": reciprocal_rank(ranking, judged, k),
         })
-    return pd.DataFrame(rows, columns=["query_id", f"ndcg@{k}", f"p@{k}", f"recall@{k}", "mrr"])
+    return pd.DataFrame(rows, columns=["query_id", "repetition", f"ndcg@{k}", f"p@{k}", f"recall@{k}", "mrr"])
 
 
 def run_benchmark(
@@ -279,30 +323,37 @@ def run_benchmark(
 ) -> BenchmarkResult:
     """Index (unless `reindex` is False and the table exists), query and evaluate.
 
-    With `doc_limit`, only part of the corpus is indexed: useful to test the
-    pipeline, but relevance metrics are then meaningless (most relevant
-    documents are missing).
+    With `doc_limit`, judgment coverage describes the indexed subset.
+    Relevance metrics still use the full qrels.
     """
     should_index = reindex or not engine.table_exists(table)
     if should_index and prepare_dataset:
         dataset.prepare_for_indexing()
 
     benchmark_start = time.perf_counter()
+    queries = dataset.queries()
+    if on_query_count is not None:
+        on_query_count(len(queries))
+    qrels = dataset.qrels()
+    positive_by_query = {
+        query.query_id: {doc_id for doc_id, grade in qrels.get(query.query_id, {}).items() if grade > 0}
+        for query in queries
+    }
     indexing = None
     if should_index:
-        indexing = index_dataset(engine, dataset, table, doc_limit, batch_size)
+        positive_doc_ids = set().union(*positive_by_query.values())
+        indexing = index_dataset(
+            engine, dataset, table, doc_limit, batch_size, positive_doc_ids=positive_doc_ids
+        )
 
     timings = {}
-    queries = dataset.queries()
-    attempts = run_queries(
-        engine, dataset, table, k, repetitions, warmup,
-        timings=timings, on_query_count=on_query_count, queries=queries,
-    )
+    attempts = run_queries(engine, dataset, table, k, repetitions, warmup, timings=timings, queries=queries)
     runs = attempts.loc[~attempts["warmup"] & attempts["success"]].reset_index(drop=True)
     evaluation_start = time.perf_counter()
-    relevance = evaluate(runs, dataset.qrels(), k)
+    relevance = evaluate(runs, qrels, k)
+    timings["relevance_evaluation_seconds"] = time.perf_counter() - evaluation_start
+    coverage = judgment_coverage(positive_by_query, indexing.indexed_positive_ids if indexing is not None else None)
     benchmark_end = time.perf_counter()
-    timings["relevance_evaluation_seconds"] = benchmark_end - evaluation_start
     timings["benchmark_total_seconds"] = benchmark_end - benchmark_start
 
     try:
@@ -322,4 +373,5 @@ def run_benchmark(
         timings=timings,
         attempts=attempts,
         query_count=len(queries),
+        judgment_coverage=coverage,
     )

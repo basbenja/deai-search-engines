@@ -134,7 +134,7 @@ Settings, in the `run_benchmark(...)` call of the script:
 | Setting | Meaning |
 |---|---|
 | `shards`, `replicas` | Layout of the index (arguments of `ElasticsearchEngine`). `shards=1, replicas=0`: each query runs on a single node. |
-| `doc_limit` | Number of documents to index. `None` indexes the full corpus (4.6M docs, ~5 minutes). A small value (e.g. `50_000`) only checks that the pipeline works: most relevant documents are missing, so relevance metrics are meaningless. |
+| `doc_limit` | Number of documents to index. `None` indexes the full corpus (4.6M docs, ~5 minutes). A limited run scores against the full qrels, so check judgment coverage when interpreting its relevance metrics. |
 | `reindex` | `True` drops and re-indexes the table. `False` reuses it if it exists, to rerun only the queries. |
 | `batch_size` | Documents per bulk request when indexing. |
 | `k` | Number of results per query; metrics are computed on the top `k`. |
@@ -148,7 +148,11 @@ Output:
 
 The orchestrator's `runs.parquet` contains every search attempt, including warm-up and failures. Warm-up repetition numbers are negative, and measured repetitions start at zero. Use `(~runs["warmup"]) & runs["success"]` to select the same rows as `BenchmarkResult.runs`. `total_hits_relation` retains the engine's exact-count (`eq`) or lower-bound (`gte`) indicator when supplied. Rankings use the dataset's document IDs in the order returned.
 
-The summary counts expected, attempted, successful, failed, and timed-out measured requests, as well as timeouts across both phases. Each row represents one call to the engine adapter. Latency and relevance use successful measured requests. Relevance takes the first successful measured ranking per query, and determinism considers queries with a successful ranking in every measured repetition. Achieved single-client queries per second divides successful measured requests by the full measured phase duration, including time spent on failures. A failed or partial request makes the execution `incomplete` after saving its results, even if later requests succeed.
+The summary counts expected, attempted, successful, failed, and timed-out measured requests, as well as timeouts across both phases. Each row represents one call to the engine adapter. Latency and relevance use successful measured requests. Achieved single-client queries per second divides successful measured requests by the full measured phase duration, including time spent on failures. A failed or partial request makes the execution `incomplete` after saving its results, even if later requests succeed.
+
+`relevance.parquet` stores nDCG, precision, recall, and reciprocal rank for every successful measured query repetition. The summary averages repetitions within each query, then averages across queries with at least one successful measurement. The score definitions and full-collection judgment denominators still apply. The `ranking_stability` counts distinguish identical rankings, the same top-k membership in a different order, and different membership among queries with a successful result in every measured repetition. `deterministic_queries` keeps its existing identical-ranking count and denominator.
+
+`judgment_coverage.parquet` stores one row per workload query, including queries without a successful search. The `judgment_coverage` summary counts queries and positive query-document pairs, the pairs whose documents were indexed, and the number of queries with and without any indexed positive judgment. Coverage is indexed positive pairs divided by all positive pairs, expressed as a percentage. A relevant document judged for multiple queries counts once for each query. The runner tracks positive document IDs while streaming the indexed documents. When it reuses an existing index, observed coverage values are `null`. Percentages are also `null` when their denominator is zero.
 
 ## Running the orchestrator
 
@@ -175,7 +179,7 @@ How it works, step by step:
 2. **Per-experiment data directories**: `infra/elasticsearch/data/experiments/<experiment_name>/esdataNN` (via the `ES_DATA_ROOT` variable) and `infra/manticoresearch/data/experiments/<experiment_name>/msdataNN`. A 1-node run never reuses the data directory of a 3-node run, which would crash Elasticsearch (incompatible voting configuration). The manual clusters keep using `data/manual/` (Elasticsearch) and `data/msdataNN` (Manticore).
 3. **Start**: `docker compose up -d --wait <last-service>` — the `depends_on` chain pulls in the whole cluster. For Manticore, `docker compose run --rm setup` then creates/joins the replication cluster.
 4. **Wait**: `wait_until_ready` pings the engine (`client.ping()`) until it answers or `startup_timeout` expires.
-5. **Benchmark and results**. `run_benchmark(...)` writes `runs.parquet`, `relevance.parquet`, and `summary.json` in the execution directory.
+5. **Benchmark and results**. The orchestrator saves `runs.parquet`, `relevance.parquet`, `judgment_coverage.parquet`, and `summary.json` in the execution directory.
 6. **Cleanup**: closes the engine client and, if `shutdown_after_run = true`, runs `docker compose down`.
 
 Before setup, the orchestrator creates `results/<experiment_name>/<execution_id>/` and writes the resolved settings to `config.json`. The execution ID is a UTC timestamp with microsecond precision, for example `20261213-125309-918250`. `metadata.json` records the execution ID, experiment name, UTC timestamps, status, and any error. It starts as `running`, changes to `completed` after saving and cleanup, and records `failed` for exceptions or `incomplete` for interruptions the process can handle. An abrupt process exit can leave the record as `running`.
@@ -191,15 +195,15 @@ The stage durations in `summary.json` use `time.perf_counter()` and are stored i
 | `infrastructure_startup_seconds` | From preparing the Compose configuration and data directories through Docker startup, any cluster setup, and a successful engine ping. |
 | `dataset_initialization_seconds` | From loading the dataset adapter through probing its document stream. For DBpedia-Entity, this builds the local document cache on first use. |
 | `table_creation_seconds` | From dropping the existing table or index through creating its replacement. |
-| `bulk_ingestion_seconds` | From opening the ingestion stream through acknowledgment of the final bulk batch. Reading and converting documents, serializing requests, and sending them are included. Documents are streamed in batches. |
+| `bulk_ingestion_seconds` | From opening the ingestion stream through acknowledgment of the final bulk batch. Includes reading and converting documents, tracking positively judged IDs, and serializing and sending requests. Documents are streamed in batches. |
 | `visibility_operation_seconds` | After the final bulk acknowledgment through the explicit Elasticsearch refresh. Zero for Manticore. |
 | `count_validation_seconds` | From the end of the refresh for Elasticsearch, or the final bulk acknowledgment for Manticore, through successful count validation. |
 | `post_ingestion_readiness_seconds` | The sum of visibility operation time and count validation time. |
 | `warmup_seconds` | All recorded warm-up passes. A disabled warm-up is zero. |
 | `measured_queries_seconds` | All measured passes through recording the last attempt. The timer stops before Pandas builds the runs table. Per-query latency samples cover the adapter search call. |
-| `relevance_evaluation_seconds` | From reading the relevance judgments through building the relevance results. |
+| `relevance_evaluation_seconds` | From scoring successful measured rankings against the preloaded judgments through building the relevance table. |
 | `infrastructure_cleanup_seconds` | From closing the engine client through Docker shutdown when enabled. |
-| `benchmark_total_seconds` | From the start of the index and query workload through relevance evaluation. This includes query-list loading and excludes dataset cache preparation and the engine metadata lookup. |
+| `benchmark_total_seconds` | From loading the workload queries and judgments through indexing, search, relevance evaluation, and judgment coverage calculation. Dataset cache preparation and the engine metadata lookup are outside this interval. |
 | `experiment_total_seconds` | From entering the orchestrator through benchmark output table writes, cleanup, and summary calculation. The timestamp is taken before the final summary and metadata file writes. |
 
 `bulk_docs_per_second` divides the indexed count by bulk ingestion time. `search_ready_docs_per_second` divides it by bulk ingestion plus `post_ingestion_readiness_seconds`. The legacy `index_seconds` and `index_docs_per_s` still cover ingestion and any explicit refresh, with their original rounding. Indexing fields are omitted when the runner reuses an existing index.
