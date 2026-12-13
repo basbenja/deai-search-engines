@@ -13,10 +13,9 @@ Usage (from the repository root):
     uv run python -m src.orchestrate.run_experiments --force    # re-run even if results exist
     uv run python -m src.orchestrate.run_experiments --dry-run  # show what would run, without running
 
-Experiments that already have a results folder (results/<experiment_name>/)
-are skipped by default; --force disables that. An experiment that fails to
-load (e.g. experiment_name does not match the file name) or to run is skipped
-with a warning and reported at the end; the rest of the queue still runs.
+Experiments with a completed execution are skipped by default; --force
+disables that. An experiment that fails to load or run is reported at the end;
+the rest of the queue still runs.
 """
 
 import argparse
@@ -27,6 +26,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from src.benchmark.results import latest_completed_execution
 from src.load_config import load_settings
 from src.orchestrate.orchestrator import run_experiment
 
@@ -41,12 +41,8 @@ def available_experiments(experiments_dir: Path) -> list[str]:
 
 
 def is_done(experiment_file: Path, results_dir: Path) -> bool:
-    """True if this experiment already has a results folder.
-
-    load_settings() guarantees experiment_name == file stem, so the stem is
-    the results folder name.
-    """
-    return (results_dir / experiment_file.stem).is_dir()
+    """True if this experiment has a completed execution."""
+    return latest_completed_execution(results_dir, experiment_file.stem) is not None
 
 
 def select_experiments(
@@ -59,7 +55,7 @@ def select_experiments(
 
     Returns (pending, already_done). No names given: every experiment file in
     `experiments_dir` (the common case — drop a file in the queue and run).
-    Unless `force`, experiments that already have a results folder are
+    Unless `force`, experiments that already have a completed execution are
     skipped (returned as already_done).
     """
     selected = list(names) if names else available_experiments(experiments_dir)
@@ -70,30 +66,15 @@ def select_experiments(
             f"Experiment file(s) not found in {experiments_dir}: {', '.join(missing)}"
         )
 
-    if force:
-        for n in selected:
-            exp_dir = results_dir / n
-            if exp_dir.is_dir():
-                latest = sorted(exp_dir.iterdir())[-1].name
-                logger.info(
-                    f"'{n}' already has results in {exp_dir}/{latest} — "
-                    f"re-running anyway (--force); the previous results are kept "
-                    f"and a new timestamped folder is added"
-                )
-        return selected, []
-
     pending: list[str] = []
     done: list[str] = []
     for n in selected:
-        if (results_dir / n).is_dir():
-            done.append(n)
-            latest = sorted((results_dir / n).iterdir())[-1].name
-            logger.info(
-                f"'{n}' already has results in {results_dir / n}/{latest} "
-                f"(use --force to re-run)"
-            )
-        else:
-            pending.append(n)
+        if is_done(experiments_dir / f"{n}.toml", results_dir):
+            if not force:
+                done.append(n)
+                continue
+            logger.info("Re-running '%s' (--force). Previous results are kept.", n)
+        pending.append(n)
     logger.info(f"Pending experiments: {pending or 'none'}")
 
     return pending, done
@@ -107,34 +88,24 @@ def print_queue_status(experiments_dir: Path, results_dir: Path) -> None:
         return
     print("\nExperiment queue (list of experiments in the experiments/ directory):")
     for n in names:
-        exp_dir = results_dir / n
-        if exp_dir.is_dir():
-            latest = sorted(exp_dir.iterdir())[-1].name
-            print(f"  {n:<24} done    results: {exp_dir}/{latest}/summary.json")
+        latest = latest_completed_execution(results_dir, n)
+        if latest is not None:
+            print(f"  {n:<24} done    results: {latest}/summary.json")
         else:
             print(f"  {n:<24} pending")
     print(f"Results root: {results_dir.resolve()}/")
 
 
-def print_comparison(results_dir: Path, experiment_names: list[str]) -> None:
+def print_comparison(executions: list[tuple[str, Path]]) -> None:
     """Print a small table with the summary of each executed experiment."""
-    rows = []
-    for name in experiment_names:
-        exp_dir = results_dir / name
-        if not exp_dir.is_dir():
-            continue
-        latest = sorted(exp_dir.iterdir())[-1]
-        summary_file = latest / "summary.json"
-        if summary_file.exists():
-            rows.append((name, json.loads(summary_file.read_text())))
-
-    if not rows:
+    if not executions:
         return
     keys = ["engine", "ndcg@10", "p@10", "recall@10", "mrr", "client_ms_mean", "client_ms_p99"]
     header = f"{'experiment':<24}" + "".join(f"{k:>18}" for k in keys)
     print("\n" + header)
     print("-" * len(header))
-    for name, summary in rows:
+    for name, execution in executions:
+        summary = json.loads((execution / "summary.json").read_text(encoding="utf-8"))
         print(f"{name:<24}" + "".join(f"{str(summary.get(k, '')):>18}" for k in keys))
 
 
@@ -164,9 +135,8 @@ def main(argv: list[str] | None = None) -> None:
             print("  (none)")
         print("\nWould skip (already have results):")
         for n in already_done:
-            exp_dir = results_dir / n
-            latest = sorted(exp_dir.iterdir())[-1].name if exp_dir.is_dir() else "?"
-            print(f"  - {n}  ({exp_dir}/{latest})")
+            latest = latest_completed_execution(results_dir, n)
+            print(f"  - {n}  ({latest or '?'})")
         if not already_done:
             print("  (none)")
         return
@@ -176,7 +146,7 @@ def main(argv: list[str] | None = None) -> None:
         print_queue_status(experiments_dir, results_dir)
         return
 
-    executed: list[str] = []
+    executed: list[tuple[str, Path]] = []
     skipped: list[tuple[str, str]] = []
     for name in selected:
         try:
@@ -187,14 +157,14 @@ def main(argv: list[str] | None = None) -> None:
             continue
         logger.info(f"=== Running experiment '{config.runner.experiment_name}' ===")
         try:
-            run_experiment(config)
+            execution = run_experiment(config, results_dir=results_dir)
         except Exception as e:
             logger.error(f"Experiment '{name}' failed: {e}")
             skipped.append((name, f"run failed: {e}"))
             continue
-        executed.append(config.runner.experiment_name)
+        executed.append((config.runner.experiment_name, execution))
 
-    print_comparison(results_dir, executed)
+    print_comparison(executed)
     print_skipped(skipped)
     print_already_done(results_dir, already_done)
 
@@ -205,10 +175,9 @@ def print_already_done(results_dir: Path, already_done: list[str]) -> None:
         return
     print("\nAlready executed before (skipped, use --force to re-run):")
     for name in already_done:
-        exp_dir = results_dir / name
-        latest = sorted(exp_dir.iterdir())[-1].name if exp_dir.is_dir() else None
+        latest = latest_completed_execution(results_dir, name)
         where = f"{latest}/summary.json" if latest else "?"
-        print(f"  - {name:<24} results: {exp_dir}/{where}")
+        print(f"  - {name:<24} results: {where}")
 
 
 def print_skipped(skipped: list[tuple[str, str]]) -> None:

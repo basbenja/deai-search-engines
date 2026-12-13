@@ -1,14 +1,14 @@
-import json
 import logging
 
-from datetime import datetime
-from dotenv import load_dotenv
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+from src.benchmark.results import record_execution, save_results
 from src.benchmark.runner import run_benchmark
 from src.engines.elasticsearch import ElasticsearchEngine
 from src.engines.manticoresearch import ManticoreEngine
-from src.load_config import load_settings
+from src.load_config import Settings, load_settings
 from src.orchestrate.dataset_manager import load_dataset
 from src.orchestrate.docker_manager import DockerManager
 from src.orchestrate.engine_manager import (
@@ -67,26 +67,6 @@ def _generate_override(engine, config):
         raise ValueError(f"Unsupported engine: {engine}")
 
 
-def _save_results(result, config) -> Path:
-    """Save runs, relevance and summary under results/<experiment>/<timestamp>/.
-
-    A fresh timestamped directory per run, so repeated experiments never
-    overwrite each other.
-    """
-    safe_name = "".join(
-        c if c.isalnum() or c in "-_" else "_" for c in config.runner.experiment_name
-    )
-    out_dir = Path("results") / safe_name / datetime.now().strftime("%Y%m%d-%H%M%S")
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    result.runs.to_parquet(out_dir / "runs.parquet")
-    result.relevance.to_parquet(out_dir / "relevance.parquet")
-    (out_dir / "summary.json").write_text(
-        json.dumps(result.summary(), indent=2, default=str)
-    )
-    logger.info(f"Results saved to {out_dir.resolve()}")
-    return out_dir
-
 def _prepare_data_directories(engine, config):
 
     # Each experiment gets its own data root, so runs with different node
@@ -119,60 +99,51 @@ def _get_service_name(engine, config):
         return f"manticore0{config.manticoresearch.nodes}"
 
 
-def run_experiment(config):
+def run_experiment(config: Settings, results_dir: str | Path = "results") -> Path:
+    with record_execution(config, Path(results_dir)) as out_dir:
+        engine = config.runner.engine
+        base_compose_file = _get_compose_file(engine)
+        override_file = _generate_override(engine, config)
+        env = _prepare_data_directories(engine, config)
+        service_name = _get_service_name(engine, config)
 
-    # 1. Config is loaded and validated by the caller (src.load_config.load_settings)
-    engine = config.runner.engine
-
-    base_compose_file = _get_compose_file(engine)
-    override_file = _generate_override(engine, config)
-
-    env = _prepare_data_directories(engine, config)
-    service_name = _get_service_name(engine, config)
-
-    docker = DockerManager(
-        compose_file=base_compose_file,
-        project_name=config.runner.experiment_name,
-        override_file=override_file,
-        env=env,
-    )
-
-    client = None
-    try:
-        # 4. Start engine
-        docker.start(service_name=service_name)
-        if engine == "manticoresearch":
-            docker.run_setup()
-
-        client = _get_client(engine, config)
-        # Wait until the engine is ready
-        wait_until_ready(
-            client,
-            timeout=config.docker.startup_timeout,
+        docker = DockerManager(
+            compose_file=base_compose_file,
+            project_name=config.runner.experiment_name,
+            override_file=override_file,
+            env=env,
         )
-        dataset = load_dataset(config)
+        try:
+            docker.start(service_name=service_name)
+            if engine == "manticoresearch":
+                docker.run_setup()
 
-        result = run_benchmark(
-            engine=client,
-            dataset=dataset,
-            table=config.runner.dataset_name,
-            k=config.runner.k,
-            repetitions=config.runner.repetitions,
-            warmup=config.runner.warmup,
-            reindex=True,
-            doc_limit=config.runner.doc_limit,
-            batch_size=config.runner.batch_size,
-        )
+            with _get_client(engine, config) as client:
+                wait_until_ready(
+                    client,
+                    timeout=config.docker.startup_timeout,
+                )
+                dataset = load_dataset(config)
 
-        _save_results(result, config)
+                result = run_benchmark(
+                    engine=client,
+                    dataset=dataset,
+                    table=config.runner.dataset_name,
+                    k=config.runner.k,
+                    repetitions=config.runner.repetitions,
+                    warmup=config.runner.warmup,
+                    reindex=True,
+                    doc_limit=config.runner.doc_limit,
+                    batch_size=config.runner.batch_size,
+                )
 
-    finally:
-        # 9. Cleanup
-        if client is not None:
-            client.close()
+                save_results(result, out_dir)
+        finally:
+            if config.docker.shutdown_after_run:
+                docker.stop()
 
-        if config.docker.shutdown_after_run:
-            docker.stop()
+    logger.info(f"Results saved to {out_dir.resolve()}")
+    return out_dir
 
 
 if __name__ == "__main__":

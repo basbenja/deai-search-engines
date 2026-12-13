@@ -171,8 +171,10 @@ How it works, step by step:
 2. **Per-experiment data directories**: `infra/elasticsearch/data/experiments/<experiment_name>/esdataNN` (via the `ES_DATA_ROOT` variable) and `infra/manticoresearch/data/experiments/<experiment_name>/msdataNN`. A 1-node run never reuses the data directory of a 3-node run, which would crash Elasticsearch (incompatible voting configuration). The manual clusters keep using `data/manual/` (Elasticsearch) and `data/msdataNN` (Manticore).
 3. **Start**: `docker compose up -d --wait <last-service>` — the `depends_on` chain pulls in the whole cluster. For Manticore, `docker compose run --rm setup` then creates/joins the replication cluster.
 4. **Wait**: `wait_until_ready` pings the engine (`client.ping()`) until it answers or `startup_timeout` expires.
-5. **Benchmark + results**: `run_benchmark(...)` runs, and everything is saved under `results/<experiment_name>/<timestamp>/` (`runs.parquet`, `relevance.parquet`, `summary.json`) — each run gets a fresh folder, nothing is overwritten.
+5. **Benchmark and results**. `run_benchmark(...)` writes `runs.parquet`, `relevance.parquet`, and `summary.json` in the execution directory.
 6. **Cleanup**: closes the engine client and, if `shutdown_after_run = true`, runs `docker compose down`.
+
+Before setup, the orchestrator creates `results/<experiment_name>/<execution_id>/` and writes the resolved settings to `config.json`. Each run gets a unique directory. `metadata.json` records the execution ID, experiment name, UTC timestamps, status, and any error. It starts as `running`, changes to `completed` after saving and cleanup, and records `failed` for exceptions or `incomplete` for interruptions the process can handle. An abrupt process exit can leave the record as `running`.
 
 If `up --wait` fails, the orchestrator prints the last 100 lines of the failing service's logs before raising, so container crashes (e.g. a data directory with an incompatible cluster state) are visible instead of a bare timeout.
 
@@ -208,9 +210,9 @@ uv run python -m src.orchestrate.run_experiments --force         # re-run even i
 uv run python -m src.orchestrate.run_experiments --dry-run       # show what would run, run nothing
 ```
 
-**Default behavior:** with no experiment names, it runs **every file in `experiments/` that does not have results yet** — an experiment is considered done when `results/<experiment_name>/` exists. Already-executed experiments are skipped (with a log line saying where their results are); `--force` disables the skipping and re-runs everything selected, logging that previous results exist (they are not deleted: each run writes a new timestamped folder under `results/<experiment_name>/`).
+By default, the queue runs every experiment that lacks a completed execution. Historical directories with all three benchmark output files still count as completed. Empty directories and executions marked `running`, `failed`, or `incomplete` leave the experiment eligible to run unless it has an earlier successful execution. `--force` runs each selected experiment again in a new directory and preserves earlier results.
 
-Other options: `--experiments-dir` (default `experiments/`), `--results-dir` (default `results/`).
+Use `--experiments-dir` to choose where to read experiment TOMLs (default `experiments/`). Use `--results-dir` to choose where the queue reads and writes executions (default `results/`).
 
 Use `--dry-run` before a real run to check the queue without starting any Docker container:
 
