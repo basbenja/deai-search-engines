@@ -172,6 +172,15 @@ def run_experiment(config: Settings, results_dir: str | Path = "results") -> Pat
                     identifier=result.dataset,
                     indexed_documents=result.indexing.docs if result.indexing is not None else None,
                 )
+                if not result.queries_complete:
+                    metadata.update(
+                        status="incomplete",
+                        error={"type": "IncompleteQueryWorkload"},
+                    )
+                    logger.warning(
+                        "Incomplete query workload for %s. See runs.parquet in %s.",
+                        config.runner.experiment_name, out_dir,
+                    )
                 save_results(result, out_dir, include_summary=False)
                 cleanup_start = time.perf_counter()
         finally:

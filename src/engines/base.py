@@ -22,6 +22,9 @@ class SearchResult:
     total: int | None        # number of matching documents, as reported by the engine
     took_ms: float | None    # time reported by the engine (excludes network and client)
     raw: Any                 # the engine's native response
+    total_hits_relation: str | None = None
+    timed_out: bool = False
+    error: str | None = None  # search failure or incomplete response
 
 
 class SearchEngine(ABC):
@@ -97,6 +100,9 @@ class SearchEngine(ABC):
         """Delete a document by id."""
 
     # Reads --------------------------------------------------------------------
+
+    def prepare_search(self, table: str) -> None:
+        """Resolve any search setup before issuing benchmark queries."""
 
     @abstractmethod
     def search(

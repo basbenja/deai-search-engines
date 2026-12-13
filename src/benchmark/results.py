@@ -107,7 +107,8 @@ def record_execution(
             logger.exception("Could not finalize execution metadata in %s", out_dir)
         raise
     else:
-        metadata["status"] = "completed"
+        if metadata["status"] == "running":
+            metadata["status"] = "completed"
         metadata["ended_at"] = datetime.now(UTC).isoformat()
         _write_json(metadata_file, metadata)
 
@@ -116,7 +117,8 @@ def save_results(
     result: "BenchmarkResult", out_dir: Path, *, include_summary: bool = True
 ) -> None:
     """Write the benchmark artifacts in the existing formats."""
-    result.runs.to_parquet(out_dir / "runs.parquet")
+    attempts = result.attempts if result.attempts is not None else result.runs
+    attempts.to_parquet(out_dir / "runs.parquet")
     result.relevance.to_parquet(out_dir / "relevance.parquet")
     if include_summary:
         save_summary(result.summary(), out_dir)

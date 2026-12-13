@@ -138,13 +138,17 @@ Settings, in the `run_benchmark(...)` call of the script:
 | `reindex` | `True` drops and re-indexes the table. `False` reuses it if it exists, to rerun only the queries. |
 | `batch_size` | Documents per bulk request when indexing. |
 | `k` | Number of results per query; metrics are computed on the top `k`. |
-| `repetitions`, `warmup` | Measured runs of every query, after `warmup` passes without per-query latency samples. |
+| `repetitions`, `warmup` | Measured passes over every query, after `warmup` separately recorded passes. |
 
 Output:
 
 - A summary: indexing time and throughput, latency (mean, p50, p95, p99) measured by the client (`client_ms_*`) and reported by Elasticsearch (`server_ms_*`), mean relevance metrics (`ndcg@10`, `p@10`, `recall@10`, `mrr`), and how many queries returned the same ranking in every repetition.
 - The 10 queries with the lowest nDCG@10.
-- `results/es_runs.parquet`: one row per query and repetition, with both latencies and the ranked doc ids.
+- `results/es_runs.parquet`: the notebook's successful measured requests, from `BenchmarkResult.runs`.
+
+The orchestrator's `runs.parquet` contains every search attempt, including warm-up and failures. Warm-up repetition numbers are negative, and measured repetitions start at zero. Use `(~runs["warmup"]) & runs["success"]` to select the same rows as `BenchmarkResult.runs`. `total_hits_relation` retains the engine's exact-count (`eq`) or lower-bound (`gte`) indicator when supplied. Rankings use the dataset's document IDs in the order returned.
+
+The summary counts expected, attempted, successful, failed, and timed-out measured requests, as well as timeouts across both phases. Each row represents one call to the engine adapter. Latency and relevance use successful measured requests. Relevance takes the first successful measured ranking per query, and determinism considers queries with a successful ranking in every measured repetition. Achieved single-client queries per second divides successful measured requests by the full measured phase duration, including time spent on failures. A failed or partial request makes the execution `incomplete` after saving its results, even if later requests succeed.
 
 ## Running the orchestrator
 
@@ -191,8 +195,8 @@ The stage durations in `summary.json` use `time.perf_counter()` and are stored i
 | `visibility_operation_seconds` | After the final bulk acknowledgment through the explicit Elasticsearch refresh. Zero for Manticore. |
 | `count_validation_seconds` | From the end of the refresh for Elasticsearch, or the final bulk acknowledgment for Manticore, through successful count validation. |
 | `post_ingestion_readiness_seconds` | The sum of visibility operation time and count validation time. |
-| `warmup_seconds` | The discarded warm-up passes. A disabled warm-up is zero. |
-| `measured_queries_seconds` | All measured passes through ranking extraction for the last query. The timer stops before Pandas builds the runs table. Per-query latency samples still cover the adapter search call. |
+| `warmup_seconds` | All recorded warm-up passes. A disabled warm-up is zero. |
+| `measured_queries_seconds` | All measured passes through recording the last attempt. The timer stops before Pandas builds the runs table. Per-query latency samples cover the adapter search call. |
 | `relevance_evaluation_seconds` | From reading the relevance judgments through building the relevance results. |
 | `infrastructure_cleanup_seconds` | From closing the engine client through Docker shutdown when enabled. |
 | `benchmark_total_seconds` | From the start of the index and query workload through relevance evaluation. This includes query-list loading and excludes dataset cache preparation and the engine metadata lookup. |

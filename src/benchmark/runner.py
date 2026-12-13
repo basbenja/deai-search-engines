@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pandas as pd
+from elastic_transport import ConnectionTimeout
+from urllib3.exceptions import MaxRetryError, TimeoutError as UrllibTimeoutError
 
 from src.benchmark.metrics import (
     latency_stats,
@@ -20,10 +22,15 @@ from src.benchmark.metrics import (
     recall_at_k,
     reciprocal_rank,
 )
-from src.datasets.base import Dataset, Qrels
+from src.datasets.base import Dataset, Qrels, Query
 from src.engines.base import SearchEngine
 
 logger = logging.getLogger(__name__)
+
+REQUEST_COLUMNS = (
+    "query_id", "query_text", "repetition", "warmup", "client_ms", "server_ms",
+    "returned_hits", "total_hits", "total_hits_relation", "ranking", "success", "timeout", "error",
+)
 
 
 @dataclass
@@ -47,10 +54,24 @@ class BenchmarkResult:
     dataset: str
     engine_info: dict[str, Any]
     indexing: IndexingResult | None
-    runs: pd.DataFrame       # one row per (query, repetition): latencies and ranking
+    runs: pd.DataFrame       # successful measured requests for statistical consumers
     relevance: pd.DataFrame  # one row per query: relevance metrics
     params: dict[str, Any] = field(default_factory=dict)
     timings: dict[str, float] = field(default_factory=dict)
+    attempts: pd.DataFrame | None = None  # includes warm-up and failed requests
+    query_count: int | None = None
+
+    @property
+    def expected_measured_requests(self) -> int:
+        if self.query_count is None:
+            return len(self.runs)
+        return self.query_count * max(0, self.params["repetitions"])
+
+    @property
+    def queries_complete(self) -> bool:
+        return len(self.runs) == self.expected_measured_requests and (
+            self.attempts is None or bool(self.attempts["success"].all())
+        )
 
     def summary(self) -> dict[str, Any]:
         summary: dict[str, Any] = {"engine": self.engine, "dataset": self.dataset}
@@ -75,16 +96,33 @@ class BenchmarkResult:
                     search_ready_docs_per_second=self.indexing.docs / ready if ready > 0 else None,
                 )
         summary.update(self.timings)
+        if self.attempts is not None:
+            measured = self.attempts.loc[~self.attempts["warmup"]]
+            successful = len(self.runs)
+            elapsed = self.timings.get("measured_queries_seconds", 0.0)
+            summary.update(
+                expected_measured_requests=self.expected_measured_requests,
+                attempted_measured_requests=len(measured),
+                successful_measured_requests=successful,
+                failed_measured_requests=len(measured) - successful,
+                timed_out_requests=int(self.attempts["timeout"].sum()),
+                timed_out_measured_requests=int(measured["timeout"].sum()),
+                failed_warmup_requests=int((self.attempts["warmup"] & ~self.attempts["success"]).sum()),
+                achieved_queries_per_second=successful / elapsed if elapsed > 0 else None,
+            )
         for column in ("client_ms", "server_ms"):
             values = self.runs[column]
             for name, value in latency_stats(values if values.notna().all() else []).items():
                 summary[f"{column}_{name}"] = round(value, 2) if value is not None else None
+        summary["client_ms_median"] = summary["client_ms_p50"]
         for metric in self.relevance.columns.drop("query_id"):
             mean = self.relevance[metric].mean()
             summary[metric] = round(float(mean), 4) if pd.notna(mean) else None
-        # Same ranking in every repetition of a query
-        rankings = self.runs.groupby("query_id")["ranking"].apply(lambda r: r.map(tuple).nunique())
-        summary["deterministic_queries"] = f"{(rankings == 1).sum()}/{len(rankings)}"
+        # A failed or missing repetition leaves determinism unknown for that query.
+        rankings = self.runs["ranking"].map(tuple).groupby(self.runs["query_id"]).agg(["size", "nunique"])
+        if self.attempts is not None:
+            rankings = rankings[rankings["size"] == self.params["repetitions"]]
+        summary["deterministic_queries"] = f"{(rankings['nunique'] == 1).sum()}/{len(rankings)}"
         return summary
 
 
@@ -137,48 +175,81 @@ def run_queries(
     *,
     timings: dict[str, float] | None = None,
     on_query_count: Callable[[int], None] | None = None,
+    queries: list[Query] | None = None,
 ) -> pd.DataFrame:
-    """Run every query `warmup` times (discarded), then `repetitions` times (timed).
-
-    Each repetition runs all the queries once, so the same query never runs
-    twice in a row. Hits return only the dataset's id field.
-    """
-    queries = dataset.queries()
+    """Run every pass in order and return one row per adapter search attempt."""
+    if queries is None:
+        queries = dataset.queries()
     if on_query_count is not None:
         on_query_count(len(queries))
+    if queries and (warmup > 0 or repetitions > 0):
+        engine.prepare_search(table)
 
-    def search(text: str):
-        return engine.search(table, text, limit=k, source=[dataset.id_field])
-
-    warmup_start = time.perf_counter()
-    for _ in range(warmup):
-        for query in queries:
-            search(query.text)
-    if timings is not None:
-        timings["warmup_seconds"] = time.perf_counter() - warmup_start if warmup > 0 else 0.0
-
+    id_field = dataset.id_field
+    source = [id_field]
     rows = []
-    queries_start = time.perf_counter()
-    for repetition in range(repetitions):
-        for query in queries:
-            start = time.perf_counter()
-            result = search(query.text)
-            client_ms = (time.perf_counter() - start) * 1000
-            rows.append({
-                "query_id": query.query_id,
-                "repetition": repetition,
-                "client_ms": client_ms,
-                "server_ms": result.took_ms,
-                "ranking": [hit.doc[dataset.id_field] for hit in result.hits],
-            })
+
+    def run_passes(passes: range, is_warmup: bool) -> float:
+        phase_start = time.perf_counter()
+        for repetition in passes:
+            for query in queries:
+                row = dict(query_id=query.query_id, query_text=query.text, repetition=repetition, warmup=is_warmup)
+                start = time.perf_counter()
+                try:
+                    result = engine.search(table, query.text, limit=k, source=source)
+                except Exception as exc:
+                    client_ms = (time.perf_counter() - start) * 1000
+                    status = getattr(exc, "status_code", getattr(exc, "status", None))
+                    cause = exc.reason if isinstance(exc, MaxRetryError) else exc
+                    timeout = status in (408, 504) or isinstance(
+                        cause, (TimeoutError, ConnectionTimeout, UrllibTimeoutError)
+                    )
+                    error = type(exc).__name__
+                    if isinstance(status, int):
+                        error = f"{error} (HTTP {status})"
+                    row.update(
+                        client_ms=client_ms, server_ms=None, returned_hits=None, total_hits=None,
+                        total_hits_relation=None, ranking=[], success=False, timeout=timeout, error=error,
+                    )
+                else:
+                    client_ms = (time.perf_counter() - start) * 1000
+                    ranking = [hit.doc[id_field] for hit in result.hits if hit.doc.get(id_field) is not None]
+                    error = result.error
+                    if result.timed_out:
+                        error = f"Search timed out: {error}" if error else "Search timed out"
+                    elif error is None and len(ranking) != len(result.hits):
+                        error = "Search hit is missing the dataset document ID"
+                    row.update(
+                        client_ms=client_ms, server_ms=result.took_ms, returned_hits=len(result.hits),
+                        total_hits=result.total, total_hits_relation=result.total_hits_relation,
+                        ranking=ranking, success=error is None, timeout=result.timed_out, error=error,
+                    )
+                rows.append(row)
+        return time.perf_counter() - phase_start
+
+    warmup_seconds = run_passes(range(-warmup, 0), True) if warmup > 0 else 0.0
+    measured_seconds = run_passes(range(repetitions), False)
     if timings is not None:
-        timings["measured_queries_seconds"] = time.perf_counter() - queries_start
-    return pd.DataFrame(rows)
+        timings["warmup_seconds"] = warmup_seconds
+        timings["measured_queries_seconds"] = measured_seconds
+
+    attempts = pd.DataFrame(rows, columns=REQUEST_COLUMNS)
+    for column in ("returned_hits", "total_hits"):
+        attempts[column] = pd.array([row[column] for row in rows], dtype="Int64")
+    return attempts.astype({
+        "query_id": "string", "query_text": "string", "total_hits_relation": "string", "error": "string",
+        "repetition": "int64", "client_ms": "float64", "server_ms": "float64",
+        "warmup": "bool", "success": "bool", "timeout": "bool",
+    })
 
 
 def evaluate(runs: pd.DataFrame, qrels: Qrels, k: int = 10) -> pd.DataFrame:
-    """Relevance metrics per query, from the ranking of the first repetition."""
-    first = runs[runs["repetition"] == 0]
+    """Relevance metrics per query, from the first successful measured ranking."""
+    if "warmup" in runs:
+        runs = runs.loc[~runs["warmup"]]
+    if "success" in runs:
+        runs = runs.loc[runs["success"]]
+    first = runs.sort_values("repetition", kind="stable").drop_duplicates("query_id")
     rows = []
     for query_id, ranking in zip(first["query_id"], first["ranking"]):
         judged = qrels.get(query_id, {})
@@ -189,7 +260,7 @@ def evaluate(runs: pd.DataFrame, qrels: Qrels, k: int = 10) -> pd.DataFrame:
             f"recall@{k}": recall_at_k(ranking, judged, k),
             "mrr": reciprocal_rank(ranking, judged, k),
         })
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=["query_id", f"ndcg@{k}", f"p@{k}", f"recall@{k}", "mrr"])
 
 
 def run_benchmark(
@@ -222,9 +293,12 @@ def run_benchmark(
         indexing = index_dataset(engine, dataset, table, doc_limit, batch_size)
 
     timings = {}
-    runs = run_queries(
-        engine, dataset, table, k, repetitions, warmup, timings=timings, on_query_count=on_query_count
+    queries = dataset.queries()
+    attempts = run_queries(
+        engine, dataset, table, k, repetitions, warmup,
+        timings=timings, on_query_count=on_query_count, queries=queries,
     )
+    runs = attempts.loc[~attempts["warmup"] & attempts["success"]].reset_index(drop=True)
     evaluation_start = time.perf_counter()
     relevance = evaluate(runs, dataset.qrels(), k)
     benchmark_end = time.perf_counter()
@@ -246,4 +320,6 @@ def run_benchmark(
         relevance=relevance,
         params={"k": k, "repetitions": repetitions, "warmup": warmup, "doc_limit": doc_limit},
         timings=timings,
+        attempts=attempts,
+        query_count=len(queries),
     )
