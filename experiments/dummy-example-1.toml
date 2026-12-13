@@ -1,0 +1,8 @@
+# Elasticsearch, 1 node, smoke test (poc documento, poques repeticions)
+[runner]
+engine = "elasticsearch"
+doc_limit = 2_000
+repetitions = 2
+
+[elasticsearch]
+nodes = 1

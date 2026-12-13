@@ -8,7 +8,7 @@ from pathlib import Path
 from src.benchmark.runner import run_benchmark
 from src.engines.elasticsearch import ElasticsearchEngine
 from src.engines.manticoresearch import ManticoreEngine
-from src.load_config import settings
+from src.load_config import load_settings
 from src.orchestrate.dataset_manager import load_dataset
 from src.orchestrate.docker_manager import DockerManager
 from src.orchestrate.engine_manager import (
@@ -119,11 +119,9 @@ def _get_service_name(engine, config):
         return f"manticore0{config.manticoresearch.nodes}"
 
 
-def run_experiment():
+def run_experiment(config):
 
-    # 1. Config is loaded and validated once, at import time (src.load_config.settings)
-    config = settings
-
+    # 1. Config is loaded and validated by the caller (src.load_config.load_settings)
     engine = config.runner.engine
 
     base_compose_file = _get_compose_file(engine)
@@ -180,4 +178,4 @@ def run_experiment():
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     load_dotenv(override=True)
-    run_experiment()
+    run_experiment(load_settings())
