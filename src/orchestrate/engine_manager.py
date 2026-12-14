@@ -53,6 +53,8 @@ def generate_elasticsearch_override(
         services[node] = {
             "cpus": config.cpus_per_node,
             "mem_limit": config.memory_per_node,
+            # memswap_limit == mem_limit -> 0 bytes of swap for the container
+            "memswap_limit": config.memory_per_node,
             "environment": {
                 "ES_JAVA_OPTS": (
                     f"-Xms{config.heap_per_node} "
@@ -107,6 +109,8 @@ def generate_manticore_override(
         services[node] = {
             "cpus": config.cpus_per_node,
             "mem_limit": config.memory_per_node,
+            # memswap_limit == mem_limit -> 0 bytes of swap for the container
+            "memswap_limit": config.memory_per_node,
             "volumes": [
                 f"{data_root}/msdata0{i}:/var/lib/manticore"
             ],
