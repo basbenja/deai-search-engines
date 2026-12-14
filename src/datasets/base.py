@@ -22,6 +22,9 @@ class Dataset(ABC):
     schema: TableSchema  # table definition for the documents
     id_field: str        # document field with the dataset's doc id (used by the qrels)
 
+    def prepare_for_indexing(self) -> None:
+        """Initialize any document cache before ingestion is timed."""
+
     @abstractmethod
     def docs(self, limit: int | None = None) -> Iterator[Document]:
         """Documents ready to insert: only the fields in `schema`."""

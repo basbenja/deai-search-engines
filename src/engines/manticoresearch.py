@@ -165,14 +165,23 @@ class ManticoreEngine(SearchEngine):
         if source is not None:
             request["_source"] = source
         response = self.search_api.search(request)
+        hits = response.hits
+        error = None
+        if hits is None or (hits.hits is None and hits.total):
+            error = "Manticore response is missing search hits"
+        elif response.warning:
+            error = "Manticore reported a search warning"
         return SearchResult(
             hits=[
                 Hit(id=hit.id, score=float(hit.score), doc=hit.source or {})
-                for hit in (response.hits.hits or [])
+                for hit in ((hits.hits or []) if hits is not None else [])
             ],
-            total=response.hits.total,
+            total=hits.total if hits is not None else None,
             took_ms=float(response.took) if response.took is not None else None,
             raw=response,
+            total_hits_relation=hits.total_relation if hits is not None else None,
+            timed_out=bool(response.timed_out),
+            error=error,
         )
 
     def raw_search(self, table: str, native_query: Any) -> Any:

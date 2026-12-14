@@ -15,8 +15,8 @@ Usage (from the repository root):
     uv run python -m src.orchestrate.run_experiments --force    # re-run even if results exist
     uv run python -m src.orchestrate.run_experiments --dry-run  # show what would run, without running
 
-A run that already has results (results/<experiment_name>/<engine>/) is
-skipped by default; --force disables that. So if one engine of an experiment
+A run that already has a completed execution in (results/<experiment_name>/<engine>/)
+is skipped by default; --force disables that. So if one engine of an experiment
 failed, only that engine is run again. An experiment that fails to load (e.g.
 experiment_name does not match the file name, or engines is missing) or a run
 that fails is skipped with a warning and reported at the end; the rest of the
@@ -31,6 +31,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from src.benchmark.results import latest_completed_execution
 from src.load_config import Settings, load_settings
 from src.orchestrate.orchestrator import run_experiment
 
@@ -47,20 +48,6 @@ def available_experiments(experiments_dir: Path) -> list[str]:
     return sorted(p.stem for p in experiments_dir.glob("*.toml"))
 
 
-def latest_result(results_dir: Path, run: Run) -> Path | None:
-    """Latest timestamped results folder of a run, or None if it never completed.
-
-    load_settings() guarantees experiment_name == file stem, so the stem is
-    the results folder name.
-    """
-    # run[0] = experiment_name, run[1] = engine
-    run_dir = results_dir / run[0] / run[1]
-    if not run_dir.is_dir():
-        return None
-    timestamps = sorted(p for p in run_dir.iterdir() if p.is_dir())
-    return timestamps[-1] if timestamps else None
-
-
 def select_runs(
     names: list[str],
     force: bool,
@@ -72,7 +59,8 @@ def select_runs(
     Returns (pending, already_done, invalid). No names given: every experiment
     file in `experiments_dir` (the common case — drop a file in the queue and
     run). Each experiment expands into one run per engine. Unless `force`,
-    runs that already have results are skipped (returned as already_done).
+    runs that already have a completed execution are skipped (returned as
+    already_done).
     Experiments whose file fails to load are returned as invalid, with the reason.
     """
     selected = list(names) if names else available_experiments(experiments_dir)
@@ -96,7 +84,7 @@ def select_runs(
 
         for engine in config.experiment.engines:
             run = (name, engine)
-            latest = latest_result(results_dir, run)
+            latest = latest_completed_execution(results_dir, name, engine)
             if latest is None:
                 pending.append((run, config))
             elif force:
@@ -131,7 +119,7 @@ def print_queue_status(experiments_dir: Path, results_dir: Path) -> None:
             print(f"  {name:<24} {'':<16} invalid (see the error when running it)")
             continue
         for engine in engines:
-            latest = latest_result(results_dir, (name, engine))
+            latest = latest_completed_execution(results_dir, name, engine)
             if latest is not None:
                 print(f"  {name:<24} {engine:<16} done    results: {latest}/summary.json")
             else:
@@ -139,16 +127,17 @@ def print_queue_status(experiments_dir: Path, results_dir: Path) -> None:
     print(f"Results root: {results_dir.resolve()}/")
 
 
-def print_comparison(results_dir: Path, runs: list[Run]) -> None:
-    """Print a small table with the summary of each executed run."""
+def print_comparison(executions: list[tuple[Run, Path]]) -> None:
+    """Print a small table with the summary of each run executed in this call.
+
+    Reads the execution directory returned by run_experiment, so a run that
+    ended incomplete still shows its own numbers.
+    """
     rows = []
-    for run in runs:
-        latest = latest_result(results_dir, run)
-        if latest is None:
-            continue
-        summary_file = latest / "summary.json"
+    for run, execution in executions:
+        summary_file = execution / "summary.json"
         if summary_file.exists():
-            rows.append((run, json.loads(summary_file.read_text())))
+            rows.append((run, json.loads(summary_file.read_text(encoding="utf-8"))))
 
     if not rows:
         return
@@ -185,8 +174,8 @@ def main(argv: list[str] | None = None) -> None:
         if not pending:
             print("  (none)")
         print("\nWould skip (already have results):")
-        for run in already_done:
-            print(f"  - {run[0]} [{run[1]}]  ({latest_result(results_dir, run)})")
+        for name, engine in already_done:
+            print(f"  - {name} [{engine}]  ({latest_completed_execution(results_dir, name, engine)})")
         if not already_done:
             print("  (none)")
         print_skipped(invalid)
@@ -198,19 +187,19 @@ def main(argv: list[str] | None = None) -> None:
         print_skipped(invalid)
         return
 
-    executed: list[Run] = []
+    executed: list[tuple[Run, Path]] = []
     skipped: list[tuple[str, str]] = list(invalid)
     for (name, engine), config in pending:
         logger.info(f"=== Running experiment '{name}' on {engine} ===")
         try:
-            run_experiment(config, engine)
+            execution = run_experiment(config, engine, results_dir=results_dir)
         except Exception as e:
             logger.error(f"Experiment '{name}' [{engine}] failed: {e}")
             skipped.append((f"{name} [{engine}]", f"run failed: {e}"))
             continue
-        executed.append((name, engine))
+        executed.append(((name, engine), execution))
 
-    print_comparison(results_dir, executed)
+    print_comparison(executed)
     print_skipped(skipped)
     print_already_done(results_dir, already_done)
 
@@ -220,9 +209,9 @@ def print_already_done(results_dir: Path, already_done: list[Run]) -> None:
     if not already_done:
         return
     print("\nAlready executed before (skipped, use --force to re-run):")
-    for run in already_done:
-        latest = latest_result(results_dir, run)
-        print(f"  - {run[0]:<24} {run[1]:<16} results: {latest}/summary.json")
+    for name, engine in already_done:
+        latest = latest_completed_execution(results_dir, name, engine)
+        print(f"  - {name:<24} {engine:<16} results: {latest}/summary.json")
 
 
 def print_skipped(skipped: list[tuple[str, str]]) -> None:

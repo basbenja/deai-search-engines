@@ -115,13 +115,23 @@ class ElasticsearchEngine(SearchEngine):
         docs: Iterable[Document],
         batch_size: int = 1000,
     ) -> int:
+        inserted = self.bulk_insert_acknowledged(table, docs, batch_size)
+        self.make_searchable(table)
+        return inserted
+
+    def bulk_insert_acknowledged(
+        self, table: str, docs: Iterable[Document], batch_size: int = 1000
+    ) -> int:
         # The document goes under "_source" so its keys are never read as
         # bulk metadata (e.g. a field called "_id").
         actions = ({"_index": table, "_source": doc} for doc in docs)
         # Raises BulkIndexError if any document fails
         success, _ = helpers.bulk(self.client, actions, chunk_size=batch_size)
-        self.client.indices.refresh(index=table)
         return success
+
+    def make_searchable(self, table: str) -> bool:
+        self.client.indices.refresh(index=table)
+        return True
 
     def update(self, table: str, doc_id: DocId, fields: Document) -> None:
         self.client.update(index=table, id=doc_id, doc=fields, refresh="wait_for")
@@ -130,6 +140,9 @@ class ElasticsearchEngine(SearchEngine):
         self.client.delete(index=table, id=doc_id, refresh="wait_for")
 
     # Reads --------------------------------------------------------------------
+
+    def prepare_search(self, table: str) -> None:
+        self._get_text_fields(table)
 
     def search(
         self,
@@ -149,14 +162,36 @@ class ElasticsearchEngine(SearchEngine):
             source=source,  # None: the whole _source
         )
         body = response.body
+        hits = body.get("hits") or {}
+        matches = hits.get("hits")
+        total = hits.get("total")
+        shards = body.get("_shards", {})
+        clusters = body.get("_clusters", {})
+        error = None
+        if body.get("error"):
+            error = "Elasticsearch reported a search error"
+        elif shards.get("failed", 0):
+            error = f"Elasticsearch failed to search {shards['failed']} shard(s)"
+        elif "successful" in shards and shards["successful"] < shards.get("total", 0):
+            error = "Elasticsearch did not search all shards"
+        elif any(clusters.get(state, 0) for state in ("failed", "partial", "skipped")):
+            error = "Elasticsearch did not search all clusters"
+        elif body.get("terminated_early"):
+            error = "Elasticsearch terminated the search early"
+        elif not isinstance(matches, list):
+            error = "Elasticsearch response is missing search hits"
+
         return SearchResult(
             hits=[
-                Hit(id=hit["_id"], score=hit["_score"], doc=hit.get("_source", {}))
-                for hit in body["hits"]["hits"]
+                Hit(id=hit["_id"], score=hit["_score"], doc=hit.get("_source") or {})
+                for hit in (matches if isinstance(matches, list) else [])
             ],
-            total=body["hits"]["total"]["value"],
-            took_ms=float(body["took"]),
+            total=total.get("value") if isinstance(total, dict) else total,
+            took_ms=float(body["took"]) if body.get("took") is not None else None,
             raw=body,
+            total_hits_relation=total.get("relation") if isinstance(total, dict) else None,
+            timed_out=bool(body.get("timed_out")),
+            error=error,
         )
 
     def raw_search(self, table: str, native_query: Any) -> Any:

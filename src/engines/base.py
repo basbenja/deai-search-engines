@@ -22,6 +22,9 @@ class SearchResult:
     total: int | None        # number of matching documents, as reported by the engine
     took_ms: float | None    # time reported by the engine (excludes network and client)
     raw: Any                 # the engine's native response
+    total_hits_relation: str | None = None
+    timed_out: bool = False
+    error: str | None = None  # search failure or incomplete response
 
 
 class SearchEngine(ABC):
@@ -78,6 +81,16 @@ class SearchEngine(ABC):
     ) -> int:
         """Insert documents in batches. Return the number of documents inserted."""
 
+    def bulk_insert_acknowledged(
+        self, table: str, docs: Iterable[Document], batch_size: int = 1000
+    ) -> int:
+        """Insert documents, deferring any separate search visibility operation."""
+        return self.bulk_insert(table, docs, batch_size)
+
+    def make_searchable(self, table: str) -> bool:
+        """Publish acknowledged writes and report whether an operation was required."""
+        return False
+
     @abstractmethod
     def update(self, table: str, doc_id: DocId, fields: Document) -> None:
         """Update some fields of an existing document."""
@@ -87,6 +100,9 @@ class SearchEngine(ABC):
         """Delete a document by id."""
 
     # Reads --------------------------------------------------------------------
+
+    def prepare_search(self, table: str) -> None:
+        """Resolve any search setup before issuing benchmark queries."""
 
     @abstractmethod
     def search(

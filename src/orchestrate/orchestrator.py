@@ -1,14 +1,16 @@
-import json
 import logging
+import time
 
-from datetime import datetime
-from dotenv import load_dotenv
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+from src.benchmark.metadata import observed_engine_metadata
+from src.benchmark.results import record_execution, save_results, save_summary
 from src.benchmark.runner import run_benchmark
 from src.engines.elasticsearch import ElasticsearchEngine
 from src.engines.manticoresearch import ManticoreEngine
-from src.load_config import load_settings
+from src.load_config import Settings, load_settings
 from src.orchestrate.dataset_manager import load_dataset
 from src.orchestrate.docker_manager import DockerManager
 from src.orchestrate.engine_manager import (
@@ -70,26 +72,6 @@ def _generate_override(engine, config):
         raise ValueError(f"Unsupported engine: {engine}")
 
 
-def _save_results(result, config, engine) -> Path:
-    """Save runs, relevance and summary under results/<experiment>/<engine>/<timestamp>/.
-
-    A fresh timestamped directory per run, so repeated experiments never
-    overwrite each other.
-    """
-    safe_name = "".join(
-        c if c.isalnum() or c in "-_" else "_" for c in config.experiment.experiment_name
-    )
-    out_dir = Path("results") / safe_name / engine / datetime.now().strftime("%Y%m%d-%H%M%S")
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    result.runs.to_parquet(out_dir / "runs.parquet")
-    result.relevance.to_parquet(out_dir / "relevance.parquet")
-    (out_dir / "summary.json").write_text(
-        json.dumps(result.summary(), indent=2, default=str)
-    )
-    logger.info(f"Results saved to {out_dir.resolve()}")
-    return out_dir
-
 def _prepare_data_directories(engine, config):
 
     # Each experiment gets its own data root, so runs with different node
@@ -122,60 +104,110 @@ def _get_service_name(engine, config):
         return f"manticore0{config.cluster.nodes}"
 
 
-def run_experiment(config, engine):
-    """Run the experiment on one engine (one of config.experiment.engines)."""
-    # 1. Config is loaded and validated by the caller (src.load_config.load_settings)
+# This already coordinates setup, the workload, persistence, and cleanup.
+# Keep benchmark logic in the runner, adapters, or persistence helpers.
+# A small refactor may be worthwhile if the lifecycle grows.
+def run_experiment(
+    config: Settings,
+    engine: str,
+    results_dir: str | Path = "results"
+) -> Path:
+    experiment_start = time.perf_counter()
+    metadata = {}
+    with record_execution(config, Path(results_dir), engine=engine, metadata=metadata) as out_dir:
+        startup_start = time.perf_counter()
+        base_compose_file = _get_compose_file(engine)
+        override_file = _generate_override(engine, config)
+        env = _prepare_data_directories(engine, config)
+        service_name = _get_service_name(engine, config)
 
-    base_compose_file = _get_compose_file(engine)
-    override_file = _generate_override(engine, config)
-
-    env = _prepare_data_directories(engine, config)
-    service_name = _get_service_name(engine, config)
-
-    docker = DockerManager(
-        compose_file=base_compose_file,
-        # One compose project per (experiment, engine)
-        project_name=f"{config.experiment.experiment_name}-{engine}",
-        override_file=override_file,
-        env=env,
-    )
-
-    client = None
-    try:
-        # 4. Start engine
-        docker.start(service_name=service_name)
-        if engine == "manticoresearch":
-            docker.run_setup()
-
-        client = _get_client(engine, config)
-        # Wait until the engine is ready
-        wait_until_ready(
-            client,
-            timeout=config.docker.startup_timeout,
+        docker = DockerManager(
+            compose_file=base_compose_file,
+            # One compose project per (experiment, engine)
+            project_name=f"{config.experiment.experiment_name}-{engine}",
+            override_file=override_file,
+            env=env,
         )
-        dataset = load_dataset(config)
+        cleanup_start = None
+        try:
+            docker.start(service_name=service_name)
+            if engine == "manticoresearch":
+                docker.run_setup()
 
-        result = run_benchmark(
-            engine=client,
-            dataset=dataset,
-            table=config.benchmark.dataset_name,
-            k=config.benchmark.k,
-            repetitions=config.benchmark.repetitions,
-            warmup=config.benchmark.warmup,
-            reindex=True,
-            doc_limit=config.benchmark.doc_limit,
-            batch_size=config.benchmark.batch_size,
-        )
+            with _get_client(engine, config) as client:
+                wait_until_ready(
+                    client,
+                    timeout=config.docker.startup_timeout,
+                )
+                startup_seconds = time.perf_counter() - startup_start
 
-        _save_results(result, config, engine)
+                manticore_cluster = None
+                if isinstance(client, ManticoreEngine):
+                    manticore_cluster = client.cluster
+                    metadata["deployment"]["manticore_replication"] = {
+                        "enabled": manticore_cluster is not None,
+                        "cluster_name": manticore_cluster,
+                    }
+                dataset_start = time.perf_counter()
+                dataset = load_dataset(config)
+                dataset.prepare_for_indexing()
+                dataset_seconds = time.perf_counter() - dataset_start
+                metadata["dataset"].update(
+                    identifier=dataset.name,
+                    query_families=getattr(dataset, "query_prefixes", None),
+                )
 
-    finally:
-        # 9. Cleanup
-        if client is not None:
-            client.close()
+                def record_query_count(count: int) -> None:
+                    metadata["dataset"]["query_count"] = count
 
-        if config.docker.shutdown_after_run:
-            docker.stop()
+                result = run_benchmark(
+                    engine=client,
+                    dataset=dataset,
+                    table=config.benchmark.dataset_name,
+                    k=config.benchmark.k,
+                    repetitions=config.benchmark.repetitions,
+                    warmup=config.benchmark.warmup,
+                    reindex=True,
+                    doc_limit=config.benchmark.doc_limit,
+                    batch_size=config.benchmark.batch_size,
+                    prepare_dataset=False,
+                    on_query_count=record_query_count,
+                )
+
+                metadata["engine"] = observed_engine_metadata(result, manticore_cluster)
+                metadata["dataset"].update(
+                    identifier=result.dataset,
+                    indexed_documents=result.indexing.docs if result.indexing is not None else None,
+                )
+                if not result.queries_complete:
+                    metadata.update(
+                        status="incomplete",
+                        error={"type": "IncompleteQueryWorkload"},
+                    )
+                    logger.warning(
+                        "Incomplete query workload for %s [%s]. See runs.parquet in %s.",
+                        config.experiment.experiment_name, engine, out_dir,
+                    )
+                save_results(result, out_dir, include_summary=False)
+                cleanup_start = time.perf_counter()
+        finally:
+            try:
+                if config.docker.shutdown_after_run:
+                    docker.stop()
+            finally:
+                if cleanup_start is not None:
+                    cleanup_seconds = time.perf_counter() - cleanup_start
+                    summary = result.summary()
+                    summary.update(
+                        infrastructure_startup_seconds=startup_seconds,
+                        dataset_initialization_seconds=dataset_seconds,
+                        infrastructure_cleanup_seconds=cleanup_seconds,
+                        experiment_total_seconds=time.perf_counter() - experiment_start,
+                    )
+                    save_summary(summary, out_dir)
+
+    logger.info(f"Results saved to {out_dir.resolve()}")
+    return out_dir
 
 
 if __name__ == "__main__":

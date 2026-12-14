@@ -24,7 +24,7 @@ with ElasticsearchEngine(shards=1, replicas=0) as es:
     )
 
 pprint(result.summary())
-print(result.relevance.sort_values("ndcg@10").head(10))   # worst queries
+print(result.relevance_by_query.sort_values("ndcg@10").head(10))   # worst queries
 
 os.makedirs("results", exist_ok=True)
 result.runs.to_parquet("results/es_runs.parquet")         # create results/ first
