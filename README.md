@@ -166,20 +166,21 @@ Everything is configured in `config.toml` (loaded once at import time via `src.l
 
 | Section | Setting | Meaning |
 |---|---|---|
-| `[runner]` | `experiment_name` | Compose project name, per-experiment data root and results folder. |
-| | `engine` | `"elasticsearch"` or `"manticoresearch"`. |
-| | `dataset_name`, `k`, `repetitions`, `warmup`, `doc_limit`, `batch_size` | Passed to `run_benchmark(...)` (see above). |
-| `[resources]` | `cpus`, `memory` | Resource limits written into the generated override. |
+| `[experiment]` | `experiment_name` | Compose project name, per-experiment data root and results folder. In `experiments/<name>.toml` it is always the file name. |
+| | `engines` | **Mandatory**, no default: list of engines to run on, e.g. `["elasticsearch", "manticoresearch"]`. The experiment runs once per engine with the same settings. Every file in `experiments/` must declare it (it is not inherited from `config.toml`). |
+| `[benchmark]` | `dataset_name`, `k`, `repetitions`, `warmup`, `doc_limit`, `batch_size` | The workload, identical for both engines. Passed to `run_benchmark(...)` (see above); `dataset_name` also names the table. |
 | `[docker]` | `startup_timeout`, `shutdown_after_run` | Seconds to wait for the engine; whether to `compose down` at the end. |
-| `[elasticsearch]` / `[manticoresearch]` | `nodes`, `cpus_per_node`, `memory_per_node`, `heap_per_node` | Cluster size and per-node resources. `nodes = 1` starts a single-node cluster; `nodes = 3` the full 3-node cluster. |
+| `[cluster]` | `nodes` | Cluster size, shared by both engines so they always run on the same topology. `nodes = 1` starts a single-node cluster; `nodes = 3` the full 3-node cluster. |
+| `[resources_per_node]` | `cpus`, `memory` | Docker limits for every node of either engine: CPU quota (`cpus`) and memory cap (`mem_limit`, swap disabled). |
+| `[elasticsearch]` | `heap_per_node`, `shards`, `replicas` | Elasticsearch-only settings: JVM heap (keep it at most half of `memory`) and index layout. `replicas` is at most `nodes - 1`; `nodes - 1` mirrors Manticore, where every node holds a full copy. |
 
 How it works, step by step:
 
-1. **Override generation** (`infra/generated/<experiment_name>.override.yml`, git-ignored): per-node `cpus`/`mem_limit`, and for Elasticsearch the discovery settings (`discovery.type=single-node` for 1 node, `cluster.initial_master_nodes`/`discovery.seed_hosts` listing all nodes otherwise) and the JVM heap (`ES_JAVA_OPTS`). For Manticore, the per-node data volumes and the `MANTICORE_NODES` variable used by the `setup` service.
+1. **Override generation** (`infra/generated/<experiment_name>-<engine>.override.yml`, git-ignored): per-node `cpus`/`mem_limit`, and for Elasticsearch the discovery settings (`discovery.type=single-node` for 1 node, `cluster.initial_master_nodes`/`discovery.seed_hosts` listing all nodes otherwise) and the JVM heap (`ES_JAVA_OPTS`). For Manticore, the per-node data volumes and the `MANTICORE_NODES` variable used by the `setup` service.
 2. **Per-experiment data directories**: `infra/elasticsearch/data/experiments/<experiment_name>/esdataNN` (via the `ES_DATA_ROOT` variable) and `infra/manticoresearch/data/experiments/<experiment_name>/msdataNN`. A 1-node run never reuses the data directory of a 3-node run, which would crash Elasticsearch (incompatible voting configuration). The manual clusters keep using `data/manual/` (Elasticsearch) and `data/msdataNN` (Manticore).
-3. **Start**: `docker compose up -d --wait <last-service>` — the `depends_on` chain pulls in the whole cluster. For Manticore, `docker compose run --rm setup` then creates/joins the replication cluster.
+3. **Start**: `docker compose -p <experiment_name>-<engine> up -d --wait <last-service>` — the `depends_on` chain pulls in the whole cluster. For Manticore, `docker compose run --rm setup` then creates/joins the replication cluster.
 4. **Wait**: `wait_until_ready` pings the engine (`client.ping()`) until it answers or `startup_timeout` expires.
-5. **Benchmark and results**. The orchestrator saves `runs.parquet`, `relevance.parquet`, `judgment_coverage.parquet`, and `summary.json` in the execution directory.
+5. **Benchmark + results**: `run_benchmark(...)` runs, and everything is saved under `results/<experiment_name>/<engine>/<timestamp>/` (`runs.parquet`, `relevance.parquet`, `summary.json`) — each run gets a fresh folder, nothing is overwritten.
 6. **Cleanup**: closes the engine client and, if `shutdown_after_run = true`, runs `docker compose down`.
 
 Before setup, the orchestrator creates `results/<experiment_name>/<execution_id>/` and writes the resolved settings to `config.json`. The execution ID is a UTC timestamp with microsecond precision, for example `20261213-125309-918250`. `metadata.json` records the execution ID, experiment name, UTC timestamps, status, and any error. It starts as `running`, changes to `completed` after saving and cleanup, and records `failed` for exceptions or `incomplete` for interruptions the process can handle. An abrupt process exit can leave the record as `running`.
@@ -212,19 +213,21 @@ If `up --wait` fails, the orchestrator prints the last 100 lines of the failing 
 
 ## Running a queue of experiments (`run_experiments`)
 
-`src/orchestrate/run_experiments.py` runs several experiments sequentially (engines use fixed host ports, so they cannot run in parallel on one machine). Each experiment is fully isolated: its own compose project, its own data directories and its own results folder.
+`src/orchestrate/run_experiments.py` runs several experiments sequentially (engines use fixed host ports, so they cannot run in parallel on one machine). Each experiment runs once per engine in its `engines` list, one engine after the other, with exactly the same settings. Each (experiment, engine) run is fully isolated: its own compose project, its own data directories and its own results folder.
 
 ### Defining experiments
 
 Experiments are TOML files in `experiments/` (one file per experiment, kept in git). Each file contains **only the values that differ from the base `config.toml`**; they are deep-merged over it section by section, so you never repeat `k`, `repetitions`, etc.:
 
 ```toml
-# experiments/es_3node.toml
-[runner]
-engine = "elasticsearch"
+# experiments/3node.toml
+[experiment]
+engines = ["elasticsearch", "manticoresearch"]   # mandatory in every experiment file
+
+[benchmark]
 doc_limit = 50_000
 
-[elasticsearch]
+[cluster]
 nodes = 3
 ```
 
@@ -236,13 +239,13 @@ From the repository root:
 
 ```bash
 uv run python -m src.orchestrate.run_experiments                 # DEFAULT: all pending experiments
-uv run python -m src.orchestrate.run_experiments es_3node        # only this one
-uv run python -m src.orchestrate.run_experiments es_3node mc_3node
+uv run python -m src.orchestrate.run_experiments 3node           # only this one (all its engines)
+uv run python -m src.orchestrate.run_experiments 1node 3node
 uv run python -m src.orchestrate.run_experiments --force         # re-run even if results exist
 uv run python -m src.orchestrate.run_experiments --dry-run       # show what would run, run nothing
 ```
 
-By default, the queue runs every experiment that lacks a completed execution. Historical directories with all three benchmark output files still count as completed. Empty directories and executions marked `running`, `failed`, or `incomplete` leave the experiment eligible to run unless it has an earlier successful execution. `--force` runs each selected experiment again in a new directory and preserves earlier results.
+**Default behavior:** with no experiment names, it runs **every (experiment, engine) pair in `experiments/` that does not have results yet** — a run is considered done when `results/<experiment_name>/<engine>/` has at least one timestamped folder. So if one engine of an experiment failed, only that engine runs again. Already-executed runs are skipped (with a log line saying where their results are); `--force` disables the skipping and re-runs everything selected, logging that previous results exist (they are not deleted: each run writes a new timestamped folder under `results/<experiment_name>/<engine>/`).
 
 Use `--experiments-dir` to choose where to read experiment TOMLs (default `experiments/`). Use `--results-dir` to choose where the queue reads and writes executions (default `results/`).
 
@@ -250,11 +253,12 @@ Use `--dry-run` before a real run to check the queue without starting any Docker
 
 ```
 Would run (pending):
-  - es_3node
+  - 3node [elasticsearch]
+  - 3node [manticoresearch]
 Would skip (already have results):
-  - es_1node  (results/es_1node/20261213-114950)
+  - 1node [elasticsearch]  (results/1node/elasticsearch/20261213-114950)
 ```
 
 ### Output
 
-At the end of a run it prints: a comparison table of the executed experiments (engine, ndcg@10, p@10, recall@10, mrr, latency mean/p99, read from each `summary.json`), the experiments that were **not executed** (with the reason and a fix hint, e.g. a file/`experiment_name` mismatch or a failed run — one failure does not stop the queue), and the experiments **already executed** that were skipped (with the path to their latest results).
+At the end of a run it prints: a comparison table of the executed runs (experiment, engine, ndcg@10, p@10, recall@10, mrr, latency mean/p99, read from each `summary.json`), the experiments that were **not executed** (with the reason and a fix hint, e.g. a file/`experiment_name` mismatch, a missing `engines`, or a failed run — one failure does not stop the queue), and the experiments **already executed** that were skipped (with the path to their latest results).

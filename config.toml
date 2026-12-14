@@ -1,7 +1,9 @@
-[runner]
-experiment_name = "test-three-node-manticore"
-engine = "manticoresearch"
+[experiment]
+experiment_name = "test-three-node"
+engines = ["elasticsearch", "manticoresearch"]
 
+[benchmark]
+# The workload and how it is measured: identical for both engines
 dataset_name = "dbpedia"
 k = 10
 repetitions = 5
@@ -9,25 +11,22 @@ warmup = 1
 doc_limit = 50_000
 batch_size = 5000
 
-[resources]
-cpus = 2
-memory = "2g"
-
 [docker]
 compose_file = "docker-compose.yml"
 startup_timeout = 120
 shutdown_after_run = true
 
-[elasticsearch]
+[cluster]
 nodes = 3
-cpus_per_node = 1.0
-memory_per_node = "1g"
-heap_per_node = "512m"
-replicas = 0
-shards = 1
 
-[manticoresearch]
-nodes = 3
-cpus_per_node = 1.0
-memory_per_node = "1g"
-heap_per_node = "512m"
+[resources_per_node]
+cpus = 1.0
+memory = "2g"
+
+[elasticsearch]
+# heap_per_node = JVM heap, keep it <= half of resources_per_node.memory
+heap_per_node = "1g"
+shards = 1
+# replicas = copies of the tables; at most cluster.nodes - 1; nodes - 1 mirrors
+# Manticore's full replication
+replicas = 0

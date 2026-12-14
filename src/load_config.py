@@ -1,14 +1,36 @@
 import tomllib
 from pathlib import Path
 from typing import Literal
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class Section(BaseModel):
+    # Unknown keys are an error, not silently ignored: a typo or a key left
+    # over from an old layout (e.g. [elasticsearch] nodes) must not be skipped.
+    model_config = ConfigDict(extra="forbid")
 
 
 # 1. Define a BaseModel class for each [section] of config.toml
-class RunnerConfig(BaseModel):
-    experiment_name: str = "base_experiment"
-    engine: Literal["elasticsearch", "manticoresearch"] = "elasticsearch"
+Engine = Literal["elasticsearch", "manticoresearch"]
 
+
+class ExperimentConfig(Section):
+    """What is being run. In experiments/<name>.toml, experiment_name is the file name."""
+    experiment_name: str = "base_experiment"
+    # Mandatory, no default: the experiment runs once per engine listed here,
+    # with exactly the same settings, one engine after the other.
+    engines: list[Engine] = Field(min_length=1)
+
+    @field_validator("engines")
+    @classmethod
+    def _no_duplicates(cls, engines: list[str]) -> list[str]:
+        if len(set(engines)) != len(engines):
+            raise ValueError(f"engines has duplicates: {engines}")
+        return engines
+
+
+class BenchmarkConfig(Section):
+    """The workload and how it is measured: identical for both engines."""
     # Every time a new dataset is made available should be added to the list of Literals
     dataset_name: Literal["dbpedia"] = "dbpedia"
     k: int = 10
@@ -18,40 +40,49 @@ class RunnerConfig(BaseModel):
     batch_size: int = 5000
 
 
-class ResourcesConfig(BaseModel):
-    cpus: int = 2
-    memory: str = "2g"
+class ClusterConfig(Section):
+    """Topology shared by both engines, so they always run on the same cluster size."""
+    nodes: Literal[1, 2, 3] = 1
 
 
-class DockerConfig(BaseModel):
+class ResourcesPerNodeConfig(Section):
+    """Docker limits applied to every node (container) of either engine."""
+    cpus: float = 1.0      # CPU quota (compose `cpus`)
+    memory: str = "1g"     # hard memory cap (compose `mem_limit`, swap disabled)
+
+
+class DockerConfig(Section):
     compose_file: str = "docker-compose.yml"
     startup_timeout: int = 120
     shutdown_after_run: bool = True
 
 
-class ElasticSearchConfig(BaseModel):
-    nodes: Literal[1, 2, 3] = 1
-    cpus_per_node: int = 1.0
-    memory_per_node: str = "1g"
-    heap_per_node: str = "512m"
+class ElasticsearchConfig(Section):
+    heap_per_node: str = "512m"   # JVM heap (ES_JAVA_OPTS); keep it <= half of memory
     shards: int = 1
     replicas: int = 0
 
 
-class ManticoreSearchConfig(BaseModel):
-    nodes: Literal[1, 2, 3] = 1
-    cpus_per_node: int = 1.0
-    memory_per_node: str = "1g"
-    heap_per_node: str = "512m"
-
-
 # 2. Define the main class that groups all the sections
-class Settings(BaseModel):
-    runner: RunnerConfig
-    resources: ResourcesConfig
+class Settings(Section):
+    experiment: ExperimentConfig
+    benchmark: BenchmarkConfig
+    cluster: ClusterConfig
+    resources_per_node: ResourcesPerNodeConfig
     docker: DockerConfig
-    elasticsearch: ElasticSearchConfig
-    manticoresearch: ManticoreSearchConfig
+    elasticsearch: ElasticsearchConfig
+
+    @model_validator(mode="after")
+    def _check_replicas(self) -> "Settings":
+        # ES never puts a replica on the same node as its primary: with more
+        # replicas than nodes - 1, some stay unassigned and the cluster is yellow.
+        max_replicas = self.cluster.nodes - 1
+        if self.elasticsearch.replicas > max_replicas:
+            raise ValueError(
+                f"elasticsearch.replicas = {self.elasticsearch.replicas} but a "
+                f"{self.cluster.nodes}-node cluster holds at most {max_replicas}"
+            )
+        return self
 
     @classmethod
     def load(cls, toml_path: str | Path = "config.toml") -> "Settings":
@@ -108,15 +139,23 @@ def load_settings(
         # The file name is the experiment's identifier (CLI, results folder,
         # compose project, data dirs). A mismatching experiment_name declared
         # in the file would silently decouple those, so reject it.
-        declared = override.get("runner", {}).get("experiment_name")
+        declared = override.get("experiment", {}).get("experiment_name")
         if declared is not None and declared != experiment:
             raise ValueError(
                 f"{exp_file.name}: experiment_name is '{declared}' but the file name "
                 f"implies '{experiment}'. Rename the file or fix experiment_name."
             )
 
+        # engines is mandatory in every experiment file: inheriting it from
+        # config.toml would silently act as a default.
+        if "engines" not in override.get("experiment", {}):
+            raise ValueError(
+                f"{exp_file.name}: [experiment] engines is mandatory, e.g. "
+                f'engines = ["elasticsearch", "manticoresearch"]'
+            )
+
         raw = deep_merge(raw, override)
         # The file name always wins, so the base config's experiment_name never leaks in.
-        raw.setdefault("runner", {})["experiment_name"] = experiment
+        raw.setdefault("experiment", {})["experiment_name"] = experiment
 
     return Settings.model_validate(raw)
