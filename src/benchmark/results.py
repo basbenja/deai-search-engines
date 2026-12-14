@@ -4,18 +4,15 @@ import json
 import logging
 import math
 import traceback
-from collections.abc import Iterator
-from contextlib import contextmanager
+
+from collections.abc import Generator
 from datetime import UTC, datetime
 from numbers import Integral, Real
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from src.benchmark.metadata import deployment_metadata, execution_environment, host_metadata
-
-if TYPE_CHECKING:
-    from src.benchmark.runner import BenchmarkResult
-    from src.load_config import Settings
+from src.benchmark.runner import BenchmarkResult
+from src.load_config import Settings
 
 logger = logging.getLogger(__name__)
 RESULT_FILES = ("summary.json", "runs.parquet", "relevance.parquet")
@@ -49,15 +46,14 @@ def _write_json(path: Path, data: dict) -> None:
     temp.replace(path)
 
 
-@contextmanager
 def record_execution(
-    config: "Settings", results_dir: Path, *, metadata: dict | None = None
-) -> Iterator[Path]:
+    config: "Settings", results_dir: Path, *, engine: str, metadata: dict | None = None
+) -> Generator[Path]:
     """Create the execution record before setup and finalize it on exit."""
     experiment_name = config.runner.experiment_name
     started_at = datetime.now(UTC)
     execution_id = f"{started_at:%Y%m%d-%H%M%S-%f}"
-    out_dir = _experiment_dir(results_dir, experiment_name) / execution_id
+    out_dir = _experiment_dir(results_dir, experiment_name) / engine / execution_id
     out_dir.mkdir(parents=True)
 
     metadata_file = out_dir / "metadata.json"
@@ -78,13 +74,13 @@ def record_execution(
         metadata.update(
             host=host_metadata(),
             environment=execution_environment(),
-            deployment=deployment_metadata(config),
-            engine={"name": config.runner.engine, "version": None, "info": None},
+            deployment=deployment_metadata(config, engine),
+            engine={"name": engine, "version": None, "info": None},
             dataset={
                 "identifier": None,
                 "query_families": None,
                 "query_count": None,
-                "requested_documents": config.runner.doc_limit,
+                "requested_documents": config.benchmark.doc_limit,
                 "indexed_documents": None,
             },
         )
@@ -138,9 +134,9 @@ def _read_json_object(path: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def latest_completed_execution(results_dir: Path, experiment_name: str) -> Path | None:
+def latest_completed_execution(results_dir: Path, experiment_name: str, engine: str) -> Path | None:
     """Find a completed execution, including historical three-file results."""
-    experiment_dir = _experiment_dir(results_dir, experiment_name)
+    experiment_dir = _experiment_dir(results_dir, experiment_name) / engine
     if not experiment_dir.is_dir():
         return None
 
