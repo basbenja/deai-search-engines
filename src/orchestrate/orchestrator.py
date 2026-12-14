@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from src.benchmark.metadata import observed_engine_metadata
 from src.benchmark.results import record_execution, save_results, save_summary
 from src.benchmark.runner import run_benchmark
+from src.constants import MANTICORE_CLUSTER
 from src.engines.elasticsearch import ElasticsearchEngine
 from src.engines.manticoresearch import ManticoreEngine
 from src.load_config import Settings, load_settings
@@ -28,7 +29,10 @@ def _get_client(engine_name: str, config):
         replicas = config.elasticsearch.replicas
         return ElasticsearchEngine(shards=shards, replicas=replicas)
     elif engine_name == "manticoresearch":
-        return ManticoreEngine()
+        # Same rule as the setup step in run_experiment: replicate only with
+        # more than one node. With one, the cluster only adds write overhead.
+        cluster = MANTICORE_CLUSTER if config.cluster.nodes > 1 else None
+        return ManticoreEngine(cluster=cluster)
     else:
         raise ValueError(
             f"Unsupported engine: {engine_name}. Supported engines are: elasticsearch, manticoresearch"
@@ -131,7 +135,10 @@ def run_experiment(
         cleanup_start = None
         try:
             docker.start(service_name=service_name)
-            if engine == "manticoresearch":
+            # The replication cluster only makes sense with more than one node.
+            # With one, it only adds overhead to every write (~10% slower bulk
+            # inserts, measured), which Elasticsearch with replicas = 0 doesn't pay.
+            if engine == "manticoresearch" and config.cluster.nodes > 1:
                 docker.run_setup()
 
             with _get_client(engine, config) as client:
