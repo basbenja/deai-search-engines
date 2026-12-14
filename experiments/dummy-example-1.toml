@@ -1,6 +1,6 @@
 # Elasticsearch, 1 node, smoke test (poc documento, poques repeticions)
 [experiment]
-engine = "elasticsearch"
+engines = ["elasticsearch", "manticoresearch"]
 
 [benchmark]
 doc_limit = 2_000

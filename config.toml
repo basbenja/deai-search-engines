@@ -1,6 +1,6 @@
 [experiment]
-experiment_name = "test-three-node-manticore"
-engine = "manticoresearch"
+experiment_name = "test-three-node"
+engines = ["elasticsearch", "manticoresearch"]
 
 [benchmark]
 # The workload and how it is measured: identical for both engines
@@ -21,11 +21,11 @@ nodes = 3
 
 [resources_per_node]
 cpus = 1.0
-memory = "1g"
+memory = "2g"
 
 [elasticsearch]
 # heap_per_node = JVM heap, keep it <= half of resources_per_node.memory
-heap_per_node = "512m"
+heap_per_node = "1g"
 shards = 1
 # replicas = copies of the tables; at most cluster.nodes - 1; nodes - 1 mirrors
 # Manticore's full replication

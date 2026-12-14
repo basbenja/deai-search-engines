@@ -1,7 +1,7 @@
 import tomllib
 from pathlib import Path
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Section(BaseModel):
@@ -11,10 +11,22 @@ class Section(BaseModel):
 
 
 # 1. Define a BaseModel class for each [section] of config.toml
+Engine = Literal["elasticsearch", "manticoresearch"]
+
+
 class ExperimentConfig(Section):
     """What is being run. In experiments/<name>.toml, experiment_name is the file name."""
     experiment_name: str = "base_experiment"
-    engine: Literal["elasticsearch", "manticoresearch"] = "elasticsearch"
+    # Mandatory, no default: the experiment runs once per engine listed here,
+    # with exactly the same settings, one engine after the other.
+    engines: list[Engine] = Field(min_length=1)
+
+    @field_validator("engines")
+    @classmethod
+    def _no_duplicates(cls, engines: list[str]) -> list[str]:
+        if len(set(engines)) != len(engines):
+            raise ValueError(f"engines has duplicates: {engines}")
+        return engines
 
 
 class BenchmarkConfig(Section):
@@ -132,6 +144,14 @@ def load_settings(
             raise ValueError(
                 f"{exp_file.name}: experiment_name is '{declared}' but the file name "
                 f"implies '{experiment}'. Rename the file or fix experiment_name."
+            )
+
+        # engines is mandatory in every experiment file: inheriting it from
+        # config.toml would silently act as a default.
+        if "engines" not in override.get("experiment", {}):
+            raise ValueError(
+                f"{exp_file.name}: [experiment] engines is mandatory, e.g. "
+                f'engines = ["elasticsearch", "manticoresearch"]'
             )
 
         raw = deep_merge(raw, override)

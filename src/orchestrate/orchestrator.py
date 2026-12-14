@@ -70,8 +70,8 @@ def _generate_override(engine, config):
         raise ValueError(f"Unsupported engine: {engine}")
 
 
-def _save_results(result, config) -> Path:
-    """Save runs, relevance and summary under results/<experiment>/<timestamp>/.
+def _save_results(result, config, engine) -> Path:
+    """Save runs, relevance and summary under results/<experiment>/<engine>/<timestamp>/.
 
     A fresh timestamped directory per run, so repeated experiments never
     overwrite each other.
@@ -79,7 +79,7 @@ def _save_results(result, config) -> Path:
     safe_name = "".join(
         c if c.isalnum() or c in "-_" else "_" for c in config.experiment.experiment_name
     )
-    out_dir = Path("results") / safe_name / datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_dir = Path("results") / safe_name / engine / datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     result.runs.to_parquet(out_dir / "runs.parquet")
@@ -122,10 +122,9 @@ def _get_service_name(engine, config):
         return f"manticore0{config.cluster.nodes}"
 
 
-def run_experiment(config):
-
+def run_experiment(config, engine):
+    """Run the experiment on one engine (one of config.experiment.engines)."""
     # 1. Config is loaded and validated by the caller (src.load_config.load_settings)
-    engine = config.experiment.engine
 
     base_compose_file = _get_compose_file(engine)
     override_file = _generate_override(engine, config)
@@ -135,7 +134,8 @@ def run_experiment(config):
 
     docker = DockerManager(
         compose_file=base_compose_file,
-        project_name=config.experiment.experiment_name,
+        # One compose project per (experiment, engine)
+        project_name=f"{config.experiment.experiment_name}-{engine}",
         override_file=override_file,
         env=env,
     )
@@ -167,7 +167,7 @@ def run_experiment(config):
             batch_size=config.benchmark.batch_size,
         )
 
-        _save_results(result, config)
+        _save_results(result, config, engine)
 
     finally:
         # 9. Cleanup
@@ -181,4 +181,6 @@ def run_experiment(config):
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     load_dotenv(override=True)
-    run_experiment(load_settings())
+    config = load_settings()
+    for engine in config.experiment.engines:
+        run_experiment(config, engine)

@@ -70,7 +70,7 @@ def generate_elasticsearch_override(
     output_path.mkdir(parents=True, exist_ok=True)
 
     override_file = (
-        output_path / f"{experiment_name}.override.yml"
+        output_path / f"{experiment_name}-elasticsearch.override.yml"
     )
 
     with open(override_file, "w") as file:
@@ -135,7 +135,7 @@ def generate_manticore_override(
     output_path.mkdir(parents=True, exist_ok=True)
 
     override_file = (
-        output_path / f"{experiment_name}.override.yml"
+        output_path / f"{experiment_name}-manticoresearch.override.yml"
     )
 
     with open(override_file, "w") as file:

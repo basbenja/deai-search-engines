@@ -1,9 +1,9 @@
-# Manticore, 1 node
+# Elasticsearch, 1 node, smoke test (poc documento, poques repeticions)
 [experiment]
-engine = "manticoresearch"
+engines = ["elasticsearch", "manticoresearch"]
 
 [benchmark]
-doc_limit = 2_000
+doc_limit = 200000
 repetitions = 2
 
 [cluster]
