@@ -22,19 +22,22 @@ def wait_until_ready(client, timeout=120, interval=2):
     )
 
 def generate_elasticsearch_override(
-    config,
+    nodes,
+    resources,
+    heap,
     experiment_name,
     output_dir="infra/generated",
 ):
+    """nodes: cluster size; resources: per-node cpus/memory; heap: JVM heap per node."""
     services = {}
 
     # Identify active nodes
     active_nodes = [
-        f"es0{i}" for i in range(1, config.nodes + 1)
+        f"es0{i}" for i in range(1, nodes + 1)
     ]
 
     # Configure cluster discovery
-    if config.nodes == 1:
+    if nodes == 1:
         discovery_config = {
             "discovery.type": "single-node",
             "cluster.initial_master_nodes": None,
@@ -51,13 +54,12 @@ def generate_elasticsearch_override(
     # Configure resources and environment for each active node
     for node in active_nodes:
         services[node] = {
-            "cpus": config.cpus_per_node,
-            "mem_limit": config.memory_per_node,
+            "cpus": resources.cpus,
+            "mem_limit": resources.memory,
+            # memswap_limit == mem_limit -> 0 bytes of swap for the container
+            "memswap_limit": resources.memory,
             "environment": {
-                "ES_JAVA_OPTS": (
-                    f"-Xms{config.heap_per_node} "
-                    f"-Xmx{config.heap_per_node}"
-                ),
+                "ES_JAVA_OPTS": f"-Xms{heap} -Xmx{heap}",
                 **discovery_config,
             },
         }
@@ -68,7 +70,7 @@ def generate_elasticsearch_override(
     output_path.mkdir(parents=True, exist_ok=True)
 
     override_file = (
-        output_path / f"{experiment_name}.override.yml"
+        output_path / f"{experiment_name}-elasticsearch.override.yml"
     )
 
     with open(override_file, "w") as file:
@@ -82,18 +84,20 @@ def generate_elasticsearch_override(
 
 
 def generate_manticore_override(
-    config,
+    nodes,
+    resources,
     experiment_name,
     output_dir="infra/generated",
 ):
-    if config.nodes not in (1, 2, 3):
+    """nodes: cluster size; resources: per-node cpus/memory."""
+    if nodes not in (1, 2, 3):
         raise ValueError("Manticore supports 1 to 3 nodes")
 
     services = {}
 
     active_nodes = [
         f"manticore0{i}"
-        for i in range(1, config.nodes + 1)
+        for i in range(1, nodes + 1)
     ]
 
     # Independent data directory for this experiment
@@ -105,8 +109,10 @@ def generate_manticore_override(
     # Configure active Manticore nodes
     for i, node in enumerate(active_nodes, start=1):
         services[node] = {
-            "cpus": config.cpus_per_node,
-            "mem_limit": config.memory_per_node,
+            "cpus": resources.cpus,
+            "mem_limit": resources.memory,
+            # memswap_limit == mem_limit -> 0 bytes of swap for the container
+            "memswap_limit": resources.memory,
             "volumes": [
                 f"{data_root}/msdata0{i}:/var/lib/manticore"
             ],
@@ -129,7 +135,7 @@ def generate_manticore_override(
     output_path.mkdir(parents=True, exist_ok=True)
 
     override_file = (
-        output_path / f"{experiment_name}.override.yml"
+        output_path / f"{experiment_name}-manticoresearch.override.yml"
     )
 
     with open(override_file, "w") as file:
