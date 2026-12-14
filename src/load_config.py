@@ -36,7 +36,8 @@ class BenchmarkConfig(Section):
     k: int = 10
     repetitions: int = 5
     warmup: int = 1
-    doc_limit: int = 50_000
+    # None means no limit: the full corpus is indexed.
+    doc_limit: int | None = None
     batch_size: int = 5000
 
 

@@ -8,7 +8,7 @@ dataset_name = "dbpedia"
 k = 10
 repetitions = 5
 warmup = 1
-doc_limit = 50_000
+# doc_limit omitted: index the full corpus. Set e.g. doc_limit = 50_000 to cap it.
 batch_size = 5000
 
 [docker]
