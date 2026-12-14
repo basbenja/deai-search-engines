@@ -1,21 +1,26 @@
 """Run one or more experiments sequentially.
 
 Each experiment is a TOML file in `experiments/` whose values are deep-merged
-over the base `config.toml` (see `src.load_config.load_settings`). Every
-experiment gets its own compose project, data directories and results folder,
-and the engine is fully started and stopped per experiment (fixed host ports
-make parallel runs on one machine impossible).
+over the base `config.toml` (see `src.load_config.load_settings`). The
+experiment runs once per engine listed in its mandatory `[experiment] engines`,
+with exactly the same settings. Every (experiment, engine) run gets its own
+compose project, data directories and results folder, and the engine is fully
+started and stopped per run (fixed host ports make parallel runs on one
+machine impossible).
 
 Usage (from the repository root):
 
-    uv run python -m src.orchestrate.run_experiments            # all pending experiments in experiments/
-    uv run python -m src.orchestrate.run_experiments es_1node   # only this one
+    uv run python -m src.orchestrate.run_experiments            # all pending runs in experiments/
+    uv run python -m src.orchestrate.run_experiments es_1node   # only this experiment (all its engines)
     uv run python -m src.orchestrate.run_experiments --force    # re-run even if results exist
     uv run python -m src.orchestrate.run_experiments --dry-run  # show what would run, without running
 
-Experiments with a completed execution are skipped by default; --force
-disables that. An experiment that fails to load or run is reported at the end;
-the rest of the queue still runs.
+A run that already has a completed execution in (results/<experiment_name>/<engine>/)
+is skipped by default; --force disables that. So if one engine of an experiment
+failed, only that engine is run again. An experiment that fails to load (e.g.
+experiment_name does not match the file name, or engines is missing) or a run
+that fails is skipped with a warning and reported at the end; the rest of the
+queue still runs.
 """
 
 import argparse
@@ -27,10 +32,13 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from src.benchmark.results import latest_completed_execution
-from src.load_config import load_settings
+from src.load_config import Settings, load_settings
 from src.orchestrate.orchestrator import run_experiment
 
 logger = logging.getLogger(__name__)
+
+# One run = one experiment on one engine
+Run = tuple[str, str]  # (experiment name, engine)
 
 
 def available_experiments(experiments_dir: Path) -> list[str]:
@@ -40,23 +48,20 @@ def available_experiments(experiments_dir: Path) -> list[str]:
     return sorted(p.stem for p in experiments_dir.glob("*.toml"))
 
 
-def is_done(experiment_file: Path, results_dir: Path) -> bool:
-    """True if this experiment has a completed execution."""
-    return latest_completed_execution(results_dir, experiment_file.stem) is not None
-
-
-def select_experiments(
+def select_runs(
     names: list[str],
     force: bool,
     experiments_dir: Path,
     results_dir: Path,
-) -> tuple[list[str], list[str]]:
-    """Resolve which experiments to run.
+) -> tuple[list[tuple[Run, Settings]], list[Run], list[tuple[str, str]]]:
+    """Resolve which runs to execute.
 
-    Returns (pending, already_done). No names given: every experiment file in
-    `experiments_dir` (the common case — drop a file in the queue and run).
-    Unless `force`, experiments that already have a completed execution are
-    skipped (returned as already_done).
+    Returns (pending, already_done, invalid). No names given: every experiment
+    file in `experiments_dir` (the common case — drop a file in the queue and
+    run). Each experiment expands into one run per engine. Unless `force`,
+    runs that already have a completed execution are skipped (returned as
+    already_done).
+    Experiments whose file fails to load are returned as invalid, with the reason.
     """
     selected = list(names) if names else available_experiments(experiments_dir)
 
@@ -66,54 +71,89 @@ def select_experiments(
             f"Experiment file(s) not found in {experiments_dir}: {', '.join(missing)}"
         )
 
-    pending: list[str] = []
-    done: list[str] = []
-    for n in selected:
-        if is_done(experiments_dir / f"{n}.toml", results_dir):
-            if not force:
-                done.append(n)
-                continue
-            logger.info("Re-running '%s' (--force). Previous results are kept.", n)
-        pending.append(n)
-    logger.info(f"Pending experiments: {pending or 'none'}")
+    pending: list[tuple[Run, Settings]] = []
+    done: list[Run] = []
+    invalid: list[tuple[str, str]] = []
+    for name in selected:
+        try:
+            config = load_settings(name, experiments_dir=experiments_dir)
+        except ValueError as e:  # includes pydantic's ValidationError
+            logger.warning(f"Skipping '{name}': {e}")
+            invalid.append((name, str(e)))
+            continue
 
-    return pending, done
+        for engine in config.experiment.engines:
+            run = (name, engine)
+            latest = latest_completed_execution(results_dir, name, engine)
+            if latest is None:
+                pending.append((run, config))
+            elif force:
+                logger.info(
+                    f"'{name}' [{engine}] already has results in {latest} — "
+                    "re-running anyway (--force); the previous results are kept "
+                    "and a new timestamped folder is added"
+                )
+                pending.append((run, config))
+            else:
+                logger.info(
+                    f"'{name}' [{engine}] already has results in {latest} "
+                    "(use --force to re-run)"
+                )
+                done.append(run)
+
+    logger.info(f"Pending runs: {[f'{n} [{e}]' for (n, e), _ in pending] or 'none'}")
+    return pending, done, invalid
 
 
 def print_queue_status(experiments_dir: Path, results_dir: Path) -> None:
-    """Show every available experiment, whether it is done and where its results are."""
+    """Show every available experiment and engine, whether it is done and where its results are."""
     names = available_experiments(experiments_dir)
     if not names:
         logger.info(f"No experiment files in {experiments_dir}/ — add one to run it.")
         return
     print("\nExperiment queue (list of experiments in the experiments/ directory):")
-    for n in names:
-        latest = latest_completed_execution(results_dir, n)
-        if latest is not None:
-            print(f"  {n:<24} done    results: {latest}/summary.json")
-        else:
-            print(f"  {n:<24} pending")
+    for name in names:
+        try:
+            engines = load_settings(name, experiments_dir=experiments_dir).experiment.engines
+        except ValueError:
+            print(f"  {name:<24} {'':<16} invalid (see the error when running it)")
+            continue
+        for engine in engines:
+            latest = latest_completed_execution(results_dir, name, engine)
+            if latest is not None:
+                print(f"  {name:<24} {engine:<16} done    results: {latest}/summary.json")
+            else:
+                print(f"  {name:<24} {engine:<16} pending")
     print(f"Results root: {results_dir.resolve()}/")
 
 
-def print_comparison(executions: list[tuple[str, Path]]) -> None:
-    """Print a small table with the summary of each executed experiment."""
-    if not executions:
+def print_comparison(executions: list[tuple[Run, Path]]) -> None:
+    """Print a small table with the summary of each run executed in this call.
+
+    Reads the execution directory returned by run_experiment, so a run that
+    ended incomplete still shows its own numbers.
+    """
+    rows = []
+    for run, execution in executions:
+        summary_file = execution / "summary.json"
+        if summary_file.exists():
+            rows.append((run, json.loads(summary_file.read_text(encoding="utf-8"))))
+
+    if not rows:
         return
-    keys = ["engine", "ndcg@10", "p@10", "recall@10", "mrr", "client_ms_mean", "client_ms_p99"]
-    header = f"{'experiment':<24}" + "".join(f"{k:>18}" for k in keys)
+    keys = ["ndcg@10", "p@10", "recall@10", "mrr", "client_ms_mean", "client_ms_p99"]
+    header = f"{'experiment':<24}{'engine':<16}" + "".join(f"{k:>18}" for k in keys)
     print("\n" + header)
     print("-" * len(header))
-    for name, execution in executions:
-        summary = json.loads((execution / "summary.json").read_text(encoding="utf-8"))
-        print(f"{name:<24}" + "".join(f"{str(summary.get(k, '')):>18}" for k in keys))
+    for (name, engine), summary in rows:
+        print(f"{name:<24}{engine:<16}" + "".join(f"{str(summary.get(k, '')):>18}" for k in keys))
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("experiments", nargs="*", help="Experiment names (files in experiments/, without .toml). Default: all pending ones")
     parser.add_argument("--force", action="store_true", help="Re-run experiments even if they already have results")
-    parser.add_argument("--dry-run", action="store_true", help="Only show which experiments would run (and which are skipped), without running anything")
+    parser.add_argument("--dry-run", action="store_true", help="Only show which runs would execute (and which are skipped), without running anything")
     parser.add_argument("--experiments-dir", default="experiments", help="Directory with experiment TOML files")
     parser.add_argument("--results-dir", default="results", help="Directory where results are saved")
     args = parser.parse_args(argv)
@@ -123,65 +163,59 @@ def main(argv: list[str] | None = None) -> None:
 
     experiments_dir = Path(args.experiments_dir)
     results_dir = Path(args.results_dir)
-    selected, already_done = select_experiments(
+    pending, already_done, invalid = select_runs(
         args.experiments, args.force, experiments_dir, results_dir
     )
 
     if args.dry_run:
         print("\nWould run (pending):")
-        for n in selected:
-            print(f"  - {n}")
-        if not selected:
+        for (name, engine), _ in pending:
+            print(f"  - {name} [{engine}]")
+        if not pending:
             print("  (none)")
         print("\nWould skip (already have results):")
-        for n in already_done:
-            latest = latest_completed_execution(results_dir, n)
-            print(f"  - {n}  ({latest or '?'})")
+        for name, engine in already_done:
+            print(f"  - {name} [{engine}]  ({latest_completed_execution(results_dir, name, engine)})")
         if not already_done:
             print("  (none)")
+        print_skipped(invalid)
         return
 
-    if not selected:
+    if not pending:
         logger.info("Nothing to run.")
         print_queue_status(experiments_dir, results_dir)
+        print_skipped(invalid)
         return
 
-    executed: list[tuple[str, Path]] = []
-    skipped: list[tuple[str, str]] = []
-    for name in selected:
+    executed: list[tuple[Run, Path]] = []
+    skipped: list[tuple[str, str]] = list(invalid)
+    for (name, engine), config in pending:
+        logger.info(f"=== Running experiment '{name}' on {engine} ===")
         try:
-            config = load_settings(name, experiments_dir=experiments_dir)
-        except ValueError as e:
-            logger.warning(f"Skipping '{name}': {e}")
-            skipped.append((name, str(e)))
-            continue
-        logger.info(f"=== Running experiment '{config.runner.experiment_name}' ===")
-        try:
-            execution = run_experiment(config, results_dir=results_dir)
+            execution = run_experiment(config, engine, results_dir=results_dir)
         except Exception as e:
-            logger.error(f"Experiment '{name}' failed: {e}")
-            skipped.append((name, f"run failed: {e}"))
+            logger.error(f"Experiment '{name}' [{engine}] failed: {e}")
+            skipped.append((f"{name} [{engine}]", f"run failed: {e}"))
             continue
-        executed.append((config.runner.experiment_name, execution))
+        executed.append(((name, engine), execution))
 
     print_comparison(executed)
     print_skipped(skipped)
     print_already_done(results_dir, already_done)
 
 
-def print_already_done(results_dir: Path, already_done: list[str]) -> None:
-    """Remind at the end which experiments were skipped because they already ran."""
+def print_already_done(results_dir: Path, already_done: list[Run]) -> None:
+    """Remind at the end which runs were skipped because they already ran."""
     if not already_done:
         return
     print("\nAlready executed before (skipped, use --force to re-run):")
-    for name in already_done:
-        latest = latest_completed_execution(results_dir, name)
-        where = f"{latest}/summary.json" if latest else "?"
-        print(f"  - {name:<24} results: {where}")
+    for name, engine in already_done:
+        latest = latest_completed_execution(results_dir, name, engine)
+        print(f"  - {name:<24} {engine:<16} results: {latest}/summary.json")
 
 
 def print_skipped(skipped: list[tuple[str, str]]) -> None:
-    """Report experiments that were not run, with a hint on how to fix them."""
+    """Report experiments or runs that were not executed, with a hint on how to fix them."""
     if not skipped:
         return
     print("\nNot executed:")
@@ -190,6 +224,9 @@ def print_skipped(skipped: list[tuple[str, str]]) -> None:
         if "experiment_name" in reason:
             print(f"      Fix: rename the file to match experiment_name, or remove/fix "
                   f"the experiment_name field in {name}.toml (the file name is the source of truth).")
+        if "engines is mandatory" in reason:
+            print(f'      Fix: add engines = ["elasticsearch", "manticoresearch"] (or just one) '
+                  f"under [experiment] in {name}.toml.")
 
 
 if __name__ == "__main__":

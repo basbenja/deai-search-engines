@@ -6,6 +6,7 @@ import math
 import traceback
 
 from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from numbers import Integral, Real
 from pathlib import Path
@@ -45,12 +46,12 @@ def _write_json(path: Path, data: dict) -> None:
     )
     temp.replace(path)
 
-
+@contextmanager
 def record_execution(
     config: "Settings", results_dir: Path, *, engine: str, metadata: dict | None = None
 ) -> Generator[Path]:
     """Create the execution record before setup and finalize it on exit."""
-    experiment_name = config.runner.experiment_name
+    experiment_name = config.experiment.experiment_name
     started_at = datetime.now(UTC)
     execution_id = f"{started_at:%Y%m%d-%H%M%S-%f}"
     out_dir = _experiment_dir(results_dir, experiment_name) / engine / execution_id
