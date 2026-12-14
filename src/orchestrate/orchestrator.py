@@ -51,14 +51,17 @@ def _generate_override(engine, config):
 
     if engine == "elasticsearch":
         return generate_elasticsearch_override(
-            config.elasticsearch,
+            nodes=config.cluster.nodes,
+            resources=config.resources_per_node,
+            heap=config.elasticsearch.heap_per_node,
             experiment_name=config.runner.experiment_name,
             output_dir=output_dir,
         )
 
     elif engine == "manticoresearch":
         return generate_manticore_override(
-            config.manticoresearch,
+            nodes=config.cluster.nodes,
+            resources=config.resources_per_node,
             experiment_name=config.runner.experiment_name,
             output_dir=output_dir,
         )
@@ -94,7 +97,7 @@ def _prepare_data_directories(engine, config):
     env: dict[str, str] = {}
     if engine == "elasticsearch":
         data_root = f"experiments/{config.runner.experiment_name}"
-        for i in range(1, config.elasticsearch.nodes + 1):
+        for i in range(1, config.cluster.nodes + 1):
             Path(f"infra/elasticsearch/data/{data_root}/esdata0{i}").mkdir(
                 parents=True, exist_ok=True
             )
@@ -107,16 +110,16 @@ def _prepare_data_directories(engine, config):
             Path("infra/manticoresearch/data/experiments")
             / config.runner.experiment_name
         )
-        for i in range(1, config.manticoresearch.nodes + 1):
+        for i in range(1, config.cluster.nodes + 1):
             (data_root / f"msdata0{i}").mkdir(parents=True, exist_ok=True)
 
     return env
 
 def _get_service_name(engine, config):
     if engine == "elasticsearch":
-        return f"es0{config.elasticsearch.nodes}"
+        return f"es0{config.cluster.nodes}"
     elif engine == "manticoresearch":
-        return f"manticore0{config.manticoresearch.nodes}"
+        return f"manticore0{config.cluster.nodes}"
 
 
 def run_experiment(config):

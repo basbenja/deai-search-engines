@@ -161,9 +161,10 @@ Everything is configured in `config.toml` (loaded once at import time via `src.l
 | `[runner]` | `experiment_name` | Compose project name, per-experiment data root and results folder. |
 | | `engine` | `"elasticsearch"` or `"manticoresearch"`. |
 | | `dataset_name`, `k`, `repetitions`, `warmup`, `doc_limit`, `batch_size` | Passed to `run_benchmark(...)` (see above). |
-| `[resources]` | `cpus`, `memory` | Resource limits written into the generated override. |
 | `[docker]` | `startup_timeout`, `shutdown_after_run` | Seconds to wait for the engine; whether to `compose down` at the end. |
-| `[elasticsearch]` / `[manticoresearch]` | `nodes`, `cpus_per_node`, `memory_per_node`, `heap_per_node` | Cluster size and per-node resources. `nodes = 1` starts a single-node cluster; `nodes = 3` the full 3-node cluster. |
+| `[cluster]` | `nodes` | Cluster size, shared by both engines so they always run on the same topology. `nodes = 1` starts a single-node cluster; `nodes = 3` the full 3-node cluster. |
+| `[resources_per_node]` | `cpus`, `memory` | Docker limits for every node of either engine: CPU quota (`cpus`) and memory cap (`mem_limit`, swap disabled). |
+| `[elasticsearch]` | `heap_per_node`, `shards`, `replicas` | Elasticsearch-only settings: JVM heap (keep it at most half of `memory`) and index layout. `replicas` is at most `nodes - 1`; `nodes - 1` mirrors Manticore, where every node holds a full copy. |
 
 How it works, step by step:
 
@@ -190,7 +191,7 @@ Experiments are TOML files in `experiments/` (one file per experiment, kept in g
 engine = "elasticsearch"
 doc_limit = 50_000
 
-[elasticsearch]
+[cluster]
 nodes = 3
 ```
 

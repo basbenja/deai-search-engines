@@ -4,5 +4,5 @@ engine = "elasticsearch"
 doc_limit = 2_000
 repetitions = 2
 
-[elasticsearch]
+[cluster]
 nodes = 1

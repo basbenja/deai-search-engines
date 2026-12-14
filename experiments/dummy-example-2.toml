@@ -4,5 +4,5 @@ engine = "manticoresearch"
 doc_limit = 2_000
 repetitions = 2
 
-[manticoresearch]
+[cluster]
 nodes = 1
