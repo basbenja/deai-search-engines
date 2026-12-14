@@ -158,9 +158,9 @@ Everything is configured in `config.toml` (loaded once at import time via `src.l
 
 | Section | Setting | Meaning |
 |---|---|---|
-| `[runner]` | `experiment_name` | Compose project name, per-experiment data root and results folder. |
+| `[experiment]` | `experiment_name` | Compose project name, per-experiment data root and results folder. In `experiments/<name>.toml` it is always the file name. |
 | | `engine` | `"elasticsearch"` or `"manticoresearch"`. |
-| | `dataset_name`, `k`, `repetitions`, `warmup`, `doc_limit`, `batch_size` | Passed to `run_benchmark(...)` (see above). |
+| `[benchmark]` | `dataset_name`, `k`, `repetitions`, `warmup`, `doc_limit`, `batch_size` | The workload, identical for both engines. Passed to `run_benchmark(...)` (see above); `dataset_name` also names the table. |
 | `[docker]` | `startup_timeout`, `shutdown_after_run` | Seconds to wait for the engine; whether to `compose down` at the end. |
 | `[cluster]` | `nodes` | Cluster size, shared by both engines so they always run on the same topology. `nodes = 1` starts a single-node cluster; `nodes = 3` the full 3-node cluster. |
 | `[resources_per_node]` | `cpus`, `memory` | Docker limits for every node of either engine: CPU quota (`cpus`) and memory cap (`mem_limit`, swap disabled). |
@@ -187,8 +187,10 @@ Experiments are TOML files in `experiments/` (one file per experiment, kept in g
 
 ```toml
 # experiments/es_3node.toml
-[runner]
+[experiment]
 engine = "elasticsearch"
+
+[benchmark]
 doc_limit = 50_000
 
 [cluster]

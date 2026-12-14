@@ -1,6 +1,8 @@
 # Manticore, 1 node
-[runner]
+[experiment]
 engine = "manticoresearch"
+
+[benchmark]
 doc_limit = 2_000
 repetitions = 2
 

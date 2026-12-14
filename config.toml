@@ -1,7 +1,9 @@
-[runner]
+[experiment]
 experiment_name = "test-three-node-manticore"
 engine = "manticoresearch"
 
+[benchmark]
+# The workload and how it is measured: identical for both engines
 dataset_name = "dbpedia"
 k = 10
 repetitions = 5

@@ -185,14 +185,14 @@ def main(argv: list[str] | None = None) -> None:
             logger.warning(f"Skipping '{name}': {e}")
             skipped.append((name, str(e)))
             continue
-        logger.info(f"=== Running experiment '{config.runner.experiment_name}' ===")
+        logger.info(f"=== Running experiment '{config.experiment.experiment_name}' ===")
         try:
             run_experiment(config)
         except Exception as e:
             logger.error(f"Experiment '{name}' failed: {e}")
             skipped.append((name, f"run failed: {e}"))
             continue
-        executed.append(config.runner.experiment_name)
+        executed.append(config.experiment.experiment_name)
 
     print_comparison(results_dir, executed)
     print_skipped(skipped)

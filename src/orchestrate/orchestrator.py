@@ -54,7 +54,7 @@ def _generate_override(engine, config):
             nodes=config.cluster.nodes,
             resources=config.resources_per_node,
             heap=config.elasticsearch.heap_per_node,
-            experiment_name=config.runner.experiment_name,
+            experiment_name=config.experiment.experiment_name,
             output_dir=output_dir,
         )
 
@@ -62,7 +62,7 @@ def _generate_override(engine, config):
         return generate_manticore_override(
             nodes=config.cluster.nodes,
             resources=config.resources_per_node,
-            experiment_name=config.runner.experiment_name,
+            experiment_name=config.experiment.experiment_name,
             output_dir=output_dir,
         )
 
@@ -77,7 +77,7 @@ def _save_results(result, config) -> Path:
     overwrite each other.
     """
     safe_name = "".join(
-        c if c.isalnum() or c in "-_" else "_" for c in config.runner.experiment_name
+        c if c.isalnum() or c in "-_" else "_" for c in config.experiment.experiment_name
     )
     out_dir = Path("results") / safe_name / datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -96,7 +96,7 @@ def _prepare_data_directories(engine, config):
     # counts never reuse a data directory with an incompatible cluster state.
     env: dict[str, str] = {}
     if engine == "elasticsearch":
-        data_root = f"experiments/{config.runner.experiment_name}"
+        data_root = f"experiments/{config.experiment.experiment_name}"
         for i in range(1, config.cluster.nodes + 1):
             Path(f"infra/elasticsearch/data/{data_root}/esdata0{i}").mkdir(
                 parents=True, exist_ok=True
@@ -108,7 +108,7 @@ def _prepare_data_directories(engine, config):
         # override mounts these, and they must not be created by Docker as root.
         data_root = (
             Path("infra/manticoresearch/data/experiments")
-            / config.runner.experiment_name
+            / config.experiment.experiment_name
         )
         for i in range(1, config.cluster.nodes + 1):
             (data_root / f"msdata0{i}").mkdir(parents=True, exist_ok=True)
@@ -125,7 +125,7 @@ def _get_service_name(engine, config):
 def run_experiment(config):
 
     # 1. Config is loaded and validated by the caller (src.load_config.load_settings)
-    engine = config.runner.engine
+    engine = config.experiment.engine
 
     base_compose_file = _get_compose_file(engine)
     override_file = _generate_override(engine, config)
@@ -135,7 +135,7 @@ def run_experiment(config):
 
     docker = DockerManager(
         compose_file=base_compose_file,
-        project_name=config.runner.experiment_name,
+        project_name=config.experiment.experiment_name,
         override_file=override_file,
         env=env,
     )
@@ -158,13 +158,13 @@ def run_experiment(config):
         result = run_benchmark(
             engine=client,
             dataset=dataset,
-            table=config.runner.dataset_name,
-            k=config.runner.k,
-            repetitions=config.runner.repetitions,
-            warmup=config.runner.warmup,
+            table=config.benchmark.dataset_name,
+            k=config.benchmark.k,
+            repetitions=config.benchmark.repetitions,
+            warmup=config.benchmark.warmup,
             reindex=True,
-            doc_limit=config.runner.doc_limit,
-            batch_size=config.runner.batch_size,
+            doc_limit=config.benchmark.doc_limit,
+            batch_size=config.benchmark.batch_size,
         )
 
         _save_results(result, config)

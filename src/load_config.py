@@ -11,10 +11,14 @@ class Section(BaseModel):
 
 
 # 1. Define a BaseModel class for each [section] of config.toml
-class RunnerConfig(Section):
+class ExperimentConfig(Section):
+    """What is being run. In experiments/<name>.toml, experiment_name is the file name."""
     experiment_name: str = "base_experiment"
     engine: Literal["elasticsearch", "manticoresearch"] = "elasticsearch"
 
+
+class BenchmarkConfig(Section):
+    """The workload and how it is measured: identical for both engines."""
     # Every time a new dataset is made available should be added to the list of Literals
     dataset_name: Literal["dbpedia"] = "dbpedia"
     k: int = 10
@@ -49,7 +53,8 @@ class ElasticsearchConfig(Section):
 
 # 2. Define the main class that groups all the sections
 class Settings(Section):
-    runner: RunnerConfig
+    experiment: ExperimentConfig
+    benchmark: BenchmarkConfig
     cluster: ClusterConfig
     resources_per_node: ResourcesPerNodeConfig
     docker: DockerConfig
@@ -122,7 +127,7 @@ def load_settings(
         # The file name is the experiment's identifier (CLI, results folder,
         # compose project, data dirs). A mismatching experiment_name declared
         # in the file would silently decouple those, so reject it.
-        declared = override.get("runner", {}).get("experiment_name")
+        declared = override.get("experiment", {}).get("experiment_name")
         if declared is not None and declared != experiment:
             raise ValueError(
                 f"{exp_file.name}: experiment_name is '{declared}' but the file name "
@@ -131,6 +136,6 @@ def load_settings(
 
         raw = deep_merge(raw, override)
         # The file name always wins, so the base config's experiment_name never leaks in.
-        raw.setdefault("runner", {})["experiment_name"] = experiment
+        raw.setdefault("experiment", {})["experiment_name"] = experiment
 
     return Settings.model_validate(raw)

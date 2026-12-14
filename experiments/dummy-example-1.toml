@@ -1,6 +1,8 @@
 # Elasticsearch, 1 node, smoke test (poc documento, poques repeticions)
-[runner]
+[experiment]
 engine = "elasticsearch"
+
+[benchmark]
 doc_limit = 2_000
 repetitions = 2
 
