@@ -3,12 +3,11 @@
 import os
 import platform
 import subprocess
-from pathlib import Path
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from src.benchmark.runner import BenchmarkResult
-    from src.load_config import Settings
+from pathlib import Path
+
+from src.benchmark.runner import BenchmarkResult
+from src.load_config import Settings
 
 
 def _command_output(*args: str) -> str | None:
@@ -100,16 +99,14 @@ def execution_environment() -> dict:
     }
 
 
-def deployment_metadata(config: "Settings") -> dict:
-    is_elasticsearch = config.runner.engine == "elasticsearch"
-    engine = config.elasticsearch if is_elasticsearch else config.manticoresearch
+def deployment_metadata(config: Settings, engine: str) -> dict:
     return {
-        "configured_nodes": engine.nodes,
-        "configured_cpus_per_node": engine.cpus_per_node,
-        "configured_memory_per_node": engine.memory_per_node,
-        "elasticsearch_jvm_heap_per_node": config.elasticsearch.heap_per_node if is_elasticsearch else None,
-        "elasticsearch_shards": config.elasticsearch.shards if is_elasticsearch else None,
-        "elasticsearch_replicas": config.elasticsearch.replicas if is_elasticsearch else None,
+        "configured_nodes": config.cluster.nodes,
+        "configured_cpus_per_node": config.resources_per_node.cpus,
+        "configured_memory_per_node": config.resources_per_node.memory,
+        "elasticsearch_jvm_heap_per_node": config.elasticsearch.heap_per_node if engine == "elasticsearch" else None,
+        "elasticsearch_shards": config.elasticsearch.shards if engine == "elasticsearch" else None,
+        "elasticsearch_replicas": config.elasticsearch.replicas if engine == "elasticsearch" else None,
         "manticore_replication": None,
     }
 
