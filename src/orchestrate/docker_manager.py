@@ -22,7 +22,7 @@ class DockerManager:
         )
         self.env = env or {}
 
-    def _run(self, *args, stream_logs=False):
+    def _run(self, *args, stream_logs=False, timeout=None):
         command = [
             "docker", "compose",
             "-p", self.project_name,
@@ -45,7 +45,13 @@ class DockerManager:
             capture_output=True,
             text=True,
             env=run_env,
+            timeout=timeout,
         )
+
+    def running_container_ids(self, services: list[str]) -> list[str]:
+        return self._run(
+            "ps", "--status", "running", "--quiet", *services, timeout=5
+        ).stdout.split()
 
     def start(self, service_name: str, timeout: int = 180):
         try:
