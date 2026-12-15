@@ -57,6 +57,10 @@ class DockerConfig(Section):
     compose_file: str = "docker-compose.yml"
     startup_timeout: int = 120
     shutdown_after_run: bool = True
+    # Delete the experiment's data directory (infra/<engine>/data/experiments/<name>)
+    # after a successful run. Only with shutdown_after_run: a running container
+    # still uses it. A failed run keeps it, for inspection.
+    delete_data_after_run: bool = True
 
 
 class ElasticsearchConfig(Section):

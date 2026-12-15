@@ -5,7 +5,9 @@ services:
     image: postgres:19.0-trixie
     volumes:
       - ./data/${PG_DATA_ROOT:-manual}/pgdata01:/var/lib/postgresql
-    # user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    # Run as the host user, so the data files belong to you (no sudo to
+    # delete them). The data directory must exist and be yours before `up`.
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-example}

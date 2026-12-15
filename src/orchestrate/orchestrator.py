@@ -1,4 +1,7 @@
 import logging
+import os
+import shutil
+import subprocess
 import time
 
 from pathlib import Path
@@ -117,12 +120,44 @@ def _prepare_data_directories(engine, config):
 
     elif engine == "postgres":
         # The compose file mounts ./data/${PG_DATA_ROOT}/pgdata01. Created here
-        # so Docker doesn't create it as root.
+        # so Docker doesn't create it as root: the container runs as this user
+        # (HOST_UID/HOST_GID) and must be able to write to it.
         data_root = f"experiments/{config.experiment.experiment_name}"
         Path(f"infra/postgres/data/{data_root}/pgdata01").mkdir(parents=True, exist_ok=True)
         env["PG_DATA_ROOT"] = data_root
+        # Bash's $UID is not exported, so the compose file can't read it
+        env["HOST_UID"] = str(os.getuid())
+        env["HOST_GID"] = str(os.getgid())
 
     return env
+
+def _delete_data_directory(engine, config):
+    """Delete infra/<engine>/data/experiments/<experiment_name>. Containers must be stopped."""
+    engine_dirs = {
+        "elasticsearch": "elasticsearch",
+        "manticoresearch": "manticoresearch",
+        "postgres": "postgres",
+    }
+    experiments_dir = Path("infra") / engine_dirs[engine] / "data" / "experiments"
+    data_dir = experiments_dir / config.experiment.experiment_name
+    if not data_dir.exists():
+        return
+    try:
+        shutil.rmtree(data_dir)
+    except PermissionError:
+        # Files written by a container user other than ours (Manticore runs as
+        # UID 999): delete them from a container, which runs as root.
+        subprocess.run(
+            [
+                "docker", "run", "--rm",
+                "-v", f"{experiments_dir.resolve()}:/experiments",
+                "alpine", "rm", "-rf", f"/experiments/{data_dir.name}",
+            ],
+            check=True,
+            capture_output=True,
+        )
+    logger.info(f"Deleted data directory {data_dir}")
+
 
 def _get_service_name(engine, config):
     if engine == "elasticsearch":
@@ -226,6 +261,10 @@ def run_experiment(
             try:
                 if config.docker.shutdown_after_run:
                     docker.stop()
+                    # cleanup_start is set only when the run completed: a failed
+                    # run keeps its data for inspection.
+                    if config.docker.delete_data_after_run and cleanup_start is not None:
+                        _delete_data_directory(engine, config)
             finally:
                 if cleanup_start is not None:
                     cleanup_seconds = time.perf_counter() - cleanup_start
