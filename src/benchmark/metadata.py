@@ -108,6 +108,7 @@ def deployment_metadata(config: Settings, engine: str) -> dict:
         "elasticsearch_shards": config.elasticsearch.shards if engine == "elasticsearch" else None,
         "elasticsearch_replicas": config.elasticsearch.replicas if engine == "elasticsearch" else None,
         "manticore_replication": None,
+        "postgres_settings": config.postgres.model_dump() if engine == "postgres" else None,
     }
 
 
@@ -136,4 +137,12 @@ def observed_engine_metadata(result: "BenchmarkResult", manticore_cluster: str |
                 key: info.get(prefix + key)
                 for key in ("status", "size", "node_state", "protocol_version", "indexes_count")
             }
+    elif result.engine == "postgres":
+        observed["version"] = info.get("version")
+        # Settings as the server reports them (pg_settings), not as configured
+        observed["info"] = {
+            "settings": info.get("settings"),
+            "rank_function": info.get("rank_function"),
+            "rank_normalization": info.get("rank_normalization"),
+        }
     return observed
