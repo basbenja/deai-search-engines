@@ -16,6 +16,7 @@ from elastic_transport import ConnectionTimeout
 from urllib3.exceptions import MaxRetryError, TimeoutError as UrllibTimeoutError
 
 from src.benchmark.coverage import judgment_coverage, summarize_coverage
+from src.constants import METRIC_CUTOFF
 from src.benchmark.metrics import (
     latency_stats,
     ndcg_at_k,
@@ -292,14 +293,8 @@ def run_queries(
     })
 
 
-# Relevance metrics are always computed at this cutoff, independent of the
-# retrieval depth k: retrieving 100 results is still evaluated as ndcg@10.
-METRIC_CUTOFF = 10
-
-
 def evaluate(runs: pd.DataFrame, qrels: Qrels) -> pd.DataFrame:
-    """Relevance metrics for every successful measured query repetition."""
-    k = METRIC_CUTOFF
+    """Relevance metrics at METRIC_CUTOFF for every successful measured query repetition."""
     if "warmup" in runs:
         runs = runs.loc[~runs["warmup"]]
     if "success" in runs:
@@ -310,12 +305,16 @@ def evaluate(runs: pd.DataFrame, qrels: Qrels) -> pd.DataFrame:
         rows.append({
             "query_id": query_id,
             "repetition": repetition,
-            f"ndcg@{k}": ndcg_at_k(ranking, judged, k),
-            f"p@{k}": precision_at_k(ranking, judged, k),
-            f"recall@{k}": recall_at_k(ranking, judged, k),
-            "mrr": reciprocal_rank(ranking, judged, k),
+            f"ndcg@{METRIC_CUTOFF}": ndcg_at_k(ranking, judged, METRIC_CUTOFF),
+            f"p@{METRIC_CUTOFF}": precision_at_k(ranking, judged, METRIC_CUTOFF),
+            f"recall@{METRIC_CUTOFF}": recall_at_k(ranking, judged, METRIC_CUTOFF),
+            "mrr": reciprocal_rank(ranking, judged, METRIC_CUTOFF),
         })
-    return pd.DataFrame(rows, columns=["query_id", "repetition", f"ndcg@{k}", f"p@{k}", f"recall@{k}", "mrr"])
+    columns = [
+        "query_id", "repetition",
+        f"ndcg@{METRIC_CUTOFF}", f"p@{METRIC_CUTOFF}", f"recall@{METRIC_CUTOFF}", "mrr",
+    ]
+    return pd.DataFrame(rows, columns=columns)
 
 
 def run_benchmark(
