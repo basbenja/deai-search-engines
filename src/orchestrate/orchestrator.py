@@ -194,7 +194,9 @@ def run_experiment(
         )
         cleanup_start = None
         try:
-            docker.start(service_name=service_name)
+            # ES startup can take minutes under CPU/memory contention; the
+            # compose --wait timeout must cover the worst case, not the average.
+            docker.start(service_name=service_name, timeout=config.docker.startup_timeout)
             # The replication cluster only makes sense with more than one node.
             # With one, it only adds overhead to every write (~10% slower bulk
             # inserts, measured), which Elasticsearch with replicas = 0 doesn't pay.
@@ -219,9 +221,14 @@ def run_experiment(
                 dataset = load_dataset(config)
                 dataset.prepare_for_indexing()
                 dataset_seconds = time.perf_counter() - dataset_start
+                # Local import: ir_datasets must only be imported after
+                # src.constants has loaded .env, otherwise it captures
+                # ~/.ir_datasets as its home (see src/datasets/irds.py).
+                import ir_datasets
                 metadata["dataset"].update(
                     identifier=dataset.name,
                     query_families=getattr(dataset, "query_prefixes", None),
+                    ir_datasets_version=ir_datasets.__version__,
                 )
 
                 def record_query_count(count: int) -> None:
@@ -237,6 +244,8 @@ def run_experiment(
                     reindex=True,
                     doc_limit=config.benchmark.doc_limit,
                     batch_size=config.benchmark.batch_size,
+                    fields=config.search.fields,
+                    query_type=config.search.query_type,
                     prepare_dataset=False,
                     on_query_count=record_query_count,
                 )

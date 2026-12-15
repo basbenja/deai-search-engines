@@ -15,3 +15,7 @@ POSTGRES_PORT = os.getenv("POSTGRES_PORT", "5439")
 POSTGRES_USER = os.getenv("POSTGRES_USER", "postgres")
 POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "example")
 POSTGRES_DB = os.getenv("POSTGRES_DB", "postgres")
+
+# Relevance metrics are always computed at this cutoff, independent of the
+# retrieval depth k: retrieving 100 results is still evaluated as ndcg@10.
+METRIC_CUTOFF = 10

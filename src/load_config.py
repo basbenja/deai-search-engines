@@ -12,6 +12,7 @@ class Section(BaseModel):
 
 # 1. Define a BaseModel class for each [section] of config.toml
 Engine = Literal["elasticsearch", "manticoresearch", "postgres"]
+QueryType = Literal["keyword", "phrase"]
 
 
 class ExperimentConfig(Section):
@@ -42,6 +43,16 @@ class BenchmarkConfig(Section):
     batch_size: int = 5000
 
 
+class SearchConfig(Section):
+    """How queries are run: identical for both engines."""
+    # Fields to search, with optional ^boost, e.g. ["title^3", "text"].
+    # None: all text fields of the dataset, equal weight.
+    fields: list[str] | None = None
+    # "keyword": bag-of-words match (a doc matching any term can rank).
+    # "phrase": the query must appear as an exact sequence of terms.
+    query_type: QueryType = "keyword"
+
+
 class ClusterConfig(Section):
     """Topology shared by both engines, so they always run on the same cluster size."""
     nodes: Literal[1, 2, 3] = 1
@@ -65,7 +76,8 @@ class DockerConfig(Section):
 
 class ElasticsearchConfig(Section):
     heap_per_node: str = "512m"   # JVM heap (ES_JAVA_OPTS); keep it <= half of memory
-    shards: int = 1
+    # None: one shard per cluster node (1 node -> 1 shard, 3 nodes -> 3 shards)
+    shards: int | None = None
     replicas: int = 0
 
 
@@ -90,6 +102,7 @@ class PostgresConfig(Section):
 class Settings(Section):
     experiment: ExperimentConfig
     benchmark: BenchmarkConfig
+    search: SearchConfig = Field(default_factory=SearchConfig)
     cluster: ClusterConfig
     resources_per_node: ResourcesPerNodeConfig
     docker: DockerConfig
@@ -118,6 +131,9 @@ class Settings(Section):
                 f"elasticsearch.replicas = {self.elasticsearch.replicas} but a "
                 f"{self.cluster.nodes}-node cluster holds at most {max_replicas}"
             )
+        # Default: one shard per node, so the index actually spreads over the cluster
+        if self.elasticsearch.shards is None:
+            self.elasticsearch.shards = self.cluster.nodes
         return self
 
     @classmethod

@@ -16,6 +16,7 @@ from elastic_transport import ConnectionTimeout
 from urllib3.exceptions import MaxRetryError, TimeoutError as UrllibTimeoutError
 
 from src.benchmark.coverage import judgment_coverage, summarize_coverage
+from src.constants import METRIC_CUTOFF
 from src.benchmark.metrics import (
     latency_stats,
     ndcg_at_k,
@@ -217,6 +218,8 @@ def run_queries(
     repetitions: int = 5,
     warmup: int = 1,
     *,
+    fields: list[str] | None = None,
+    query_type: str = "keyword",
     timings: dict[str, float] | None = None,
     on_query_count: Callable[[int], None] | None = None,
     queries: list[Query] | None = None,
@@ -240,7 +243,10 @@ def run_queries(
                 row = dict(query_id=query.query_id, query_text=query.text, repetition=repetition, warmup=is_warmup)
                 start = time.perf_counter()
                 try:
-                    result = engine.search(table, query.text, limit=k, source=source)
+                    result = engine.search(
+                        table, query.text, fields=fields, limit=k, source=source,
+                        query_type=query_type,
+                    )
                 except Exception as exc:
                     client_ms = (time.perf_counter() - start) * 1000
                     status = getattr(exc, "status_code", getattr(exc, "status", None))
@@ -287,8 +293,8 @@ def run_queries(
     })
 
 
-def evaluate(runs: pd.DataFrame, qrels: Qrels, k: int = 10) -> pd.DataFrame:
-    """Relevance metrics for every successful measured query repetition."""
+def evaluate(runs: pd.DataFrame, qrels: Qrels) -> pd.DataFrame:
+    """Relevance metrics at METRIC_CUTOFF for every successful measured query repetition."""
     if "warmup" in runs:
         runs = runs.loc[~runs["warmup"]]
     if "success" in runs:
@@ -299,12 +305,16 @@ def evaluate(runs: pd.DataFrame, qrels: Qrels, k: int = 10) -> pd.DataFrame:
         rows.append({
             "query_id": query_id,
             "repetition": repetition,
-            f"ndcg@{k}": ndcg_at_k(ranking, judged, k),
-            f"p@{k}": precision_at_k(ranking, judged, k),
-            f"recall@{k}": recall_at_k(ranking, judged, k),
-            "mrr": reciprocal_rank(ranking, judged, k),
+            f"ndcg@{METRIC_CUTOFF}": ndcg_at_k(ranking, judged, METRIC_CUTOFF),
+            f"p@{METRIC_CUTOFF}": precision_at_k(ranking, judged, METRIC_CUTOFF),
+            f"recall@{METRIC_CUTOFF}": recall_at_k(ranking, judged, METRIC_CUTOFF),
+            "mrr": reciprocal_rank(ranking, judged, METRIC_CUTOFF),
         })
-    return pd.DataFrame(rows, columns=["query_id", "repetition", f"ndcg@{k}", f"p@{k}", f"recall@{k}", "mrr"])
+    columns = [
+        "query_id", "repetition",
+        f"ndcg@{METRIC_CUTOFF}", f"p@{METRIC_CUTOFF}", f"recall@{METRIC_CUTOFF}", "mrr",
+    ]
+    return pd.DataFrame(rows, columns=columns)
 
 
 def run_benchmark(
@@ -318,6 +328,8 @@ def run_benchmark(
     doc_limit: int | None = None,
     batch_size: int = 1000,
     *,
+    fields: list[str] | None = None,
+    query_type: str = "keyword",
     prepare_dataset: bool = True,
     on_query_count: Callable[[int], None] | None = None,
 ) -> BenchmarkResult:
@@ -347,10 +359,13 @@ def run_benchmark(
         )
 
     timings = {}
-    attempts = run_queries(engine, dataset, table, k, repetitions, warmup, timings=timings, queries=queries)
+    attempts = run_queries(
+        engine, dataset, table, k, repetitions, warmup,
+        fields=fields, query_type=query_type, timings=timings, queries=queries,
+    )
     runs = attempts.loc[~attempts["warmup"] & attempts["success"]].reset_index(drop=True)
     evaluation_start = time.perf_counter()
-    relevance = evaluate(runs, qrels, k)
+    relevance = evaluate(runs, qrels)
     timings["relevance_evaluation_seconds"] = time.perf_counter() - evaluation_start
     coverage = judgment_coverage(positive_by_query, indexing.indexed_positive_ids if indexing is not None else None)
     benchmark_end = time.perf_counter()
@@ -369,7 +384,10 @@ def run_benchmark(
         indexing=indexing,
         runs=runs,
         relevance=relevance,
-        params={"k": k, "repetitions": repetitions, "warmup": warmup, "doc_limit": doc_limit},
+        params={
+            "k": k, "repetitions": repetitions, "warmup": warmup, "doc_limit": doc_limit,
+            "fields": fields, "query_type": query_type,
+        },
         timings=timings,
         attempts=attempts,
         query_count=len(queries),
