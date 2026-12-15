@@ -274,7 +274,10 @@ class PostgresEngine(SearchEngine):
         fields: list[str] | None = None,
         limit: int = 10,
         source: list[str] | None = None,
+        query_type: str = "keyword",
     ) -> SearchResult:
+        # query_type is accepted to match the SearchEngine interface but not used
+        # yet: every query runs as "keyword".
         meta = self._table_meta(table)
         ts_config = sql.Literal(meta["ts_config"])
 
