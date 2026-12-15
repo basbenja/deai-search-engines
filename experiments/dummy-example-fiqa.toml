@@ -1,0 +1,10 @@
+# Elasticsearch, 1 node, smoke test (poc documento, poques repeticions)
+[experiment]
+engines = ["elasticsearch", "manticoresearch"]
+
+[benchmark]
+doc_limit = 200000
+repetitions = 2
+dataset_name = "fiqa"
+[cluster]
+nodes = 1

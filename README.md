@@ -78,6 +78,24 @@ docker compose up -d
 
 Datasets are loaded with [`ir_datasets`](https://ir-datasets.com/python.html), which stores its files under the folder set in `IR_DATASETS_HOME` (default: `~/.ir_datasets`). This project keeps them in `data/ir_datasets/`, which is git-ignored.
 
+### Available datasets
+
+| `dataset_name` | ir_datasets id | Documents | Queries | Indexed fields |
+|---|---|---|---|---|
+| `dbpedia` | `beir/dbpedia-entity/test` | 4,635,922 | 400 total, 84 kept (INEX_LD only) | `doc_id`, `title`, `text` |
+| `fiqa` | `beir/fiqa/test` | 57,638 | 648 | `doc_id`, `text` (source has no title) |
+| `trec_covid` | `beir/trec-covid` | 171,332 | 50 | `doc_id`, `title`, `text` |
+
+Choose one per experiment in the `[benchmark]` section of its file in `experiments/`:
+
+```toml
+# experiments/dummy-example-fiqa.toml
+[benchmark]
+dataset_name = "fiqa"
+```
+
+The value must be one of the allowed names in `src/load_config.py` (`Literal[...]`); the dataset object is built in `src/orchestrate/dataset_manager.py`, and the factories live in `src/datasets/irds_datasets_entities.py`. Note the name is also used as the engine table name, so it may only contain letters, digits and underscores (`trec_covid`, not `trec-covid`). To add a dataset: factory in `irds_datasets_entities.py`, branch in `dataset_manager.py`, name in the `Literal`.
+
 ### ❗ `beir/dbpedia-entity/test`: manual download
 
 1. Download the zip from [Google Drive](https://drive.google.com/file/d/11CyqUTz5oBY8NVGSgDILRAAG2TBvZf7n/view?usp=sharing) (original source: [BEIR](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/dbpedia-entity.zip), ~640 MB).
