@@ -24,3 +24,38 @@ def dbpedia_entity(query_prefixes: tuple[str, ...] | None = ("INEX_LD",)) -> IRD
         DBPEDIA_ENTITY_SCHEMA,
         query_prefixes=query_prefixes,
     )
+
+# FIQA docs are GenericDoc(doc_id, text): there is no title field.
+FIQA_SCHEMA = TableSchema(
+    fields={
+        "doc_id": Field(FieldType.KEYWORD),
+        "text": Field(FieldType.TEXT),
+    },
+    language=Language.ENGLISH,
+)
+
+
+def fiqa_entity() -> IRDataset:
+    """BEIR FiQA dataset."""
+    return IRDataset(
+        "beir/fiqa/test",
+        FIQA_SCHEMA,
+    )
+
+TREC_COVID_SCHEMA = TableSchema(
+    fields={
+        "doc_id": Field(FieldType.KEYWORD),
+        "title": Field(FieldType.TEXT),
+        "text": Field(FieldType.TEXT),
+    },
+    language=Language.ENGLISH,
+)
+
+
+def trec_covid_entity() -> IRDataset:
+    """BEIR TREC-COVID dataset. Only a test split exists, so the ir_datasets
+    id is "beir/trec-covid" without a split suffix."""
+    return IRDataset(
+        "beir/trec-covid",
+        TREC_COVID_SCHEMA,
+    )
