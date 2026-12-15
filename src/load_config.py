@@ -65,6 +65,7 @@ class ResourcesPerNodeConfig(Section):
 
 
 class DockerConfig(Section):
+    sample_memory: bool = False
     compose_file: str = "docker-compose.yml"
     startup_timeout: int = 120
     shutdown_after_run: bool = True

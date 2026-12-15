@@ -21,6 +21,8 @@ from src.orchestrate.engine_manager import (
     wait_until_ready,
 )
 
+from src.orchestrate.memory_sampler import sample_memory
+
 logger = logging.getLogger(__name__)
 
 def _get_client(engine_name: str, config):
@@ -169,21 +171,26 @@ def run_experiment(
                 def record_query_count(count: int) -> None:
                     metadata["dataset"]["query_count"] = count
 
-                result = run_benchmark(
-                    engine=client,
-                    dataset=dataset,
-                    table=config.benchmark.dataset_name,
-                    k=config.benchmark.k,
-                    repetitions=config.benchmark.repetitions,
-                    warmup=config.benchmark.warmup,
-                    reindex=True,
-                    doc_limit=config.benchmark.doc_limit,
-                    batch_size=config.benchmark.batch_size,
-                    fields=config.search.fields,
-                    query_type=config.search.query_type,
-                    prepare_dataset=False,
-                    on_query_count=record_query_count,
-                )
+                service_prefix = "es" if engine == "elasticsearch" else "manticore"
+                services = [f"{service_prefix}{i:02}" for i in range(1, config.cluster.nodes + 1)]
+                with sample_memory(
+                    docker, services, out_dir / "memory.csv", config.docker.sample_memory,
+                ) as memory:
+                    result = run_benchmark(
+                        engine=client,
+                        dataset=dataset,
+                        table=config.benchmark.dataset_name,
+                        k=config.benchmark.k,
+                        repetitions=config.benchmark.repetitions,
+                        warmup=config.benchmark.warmup,
+                        reindex=True,
+                        doc_limit=config.benchmark.doc_limit,
+                        batch_size=config.benchmark.batch_size,
+                        fields=config.search.fields,
+                        query_type=config.search.query_type,
+                        prepare_dataset=False,
+                        on_query_count=record_query_count,
+                    )
 
                 metadata["engine"] = observed_engine_metadata(result, manticore_cluster)
                 metadata["dataset"].update(
@@ -215,6 +222,8 @@ def run_experiment(
                         infrastructure_cleanup_seconds=cleanup_seconds,
                         experiment_total_seconds=time.perf_counter() - experiment_start,
                     )
+                    if memory:
+                        summary["container_memory"] = memory
                     save_summary(summary, out_dir)
 
     logger.info(f"Results saved to {out_dir.resolve()}")
