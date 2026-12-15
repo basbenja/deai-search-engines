@@ -146,3 +146,51 @@ def generate_manticore_override(
         )
 
     return str(override_file.resolve())
+
+
+def generate_postgres_override(
+    resources,
+    settings,
+    experiment_name,
+    output_dir="infra/generated",
+):
+    """resources: cpus/memory of the single node; settings: the [postgres] config.
+
+    The data directory comes from PG_DATA_ROOT (see _prepare_data_directories).
+    """
+    server_settings = {
+        "maintenance_work_mem": settings.maintenance_work_mem,
+        "max_parallel_workers_per_gather": settings.max_parallel_workers_per_gather,
+    }
+    command = ["postgres"]
+    for name, value in server_settings.items():
+        command += ["-c", f"{name}={value}"]
+
+    override_config = {
+        "services": {
+            "postgres01": {
+                "cpus": resources.cpus,
+                "mem_limit": resources.memory,
+                # memswap_limit == mem_limit -> 0 bytes of swap for the container
+                "memswap_limit": resources.memory,
+                # Docker's default /dev/shm (64 MB) is too small for the shared
+                # memory of parallel queries
+                "shm_size": "256m",
+                "command": command,
+            }
+        }
+    }
+
+    output_path = Path(output_dir)
+    output_path.mkdir(parents=True, exist_ok=True)
+
+    override_file = output_path / f"{experiment_name}-postgres.override.yml"
+
+    with open(override_file, "w") as file:
+        yaml.safe_dump(
+            override_config,
+            file,
+            sort_keys=False,
+        )
+
+    return str(override_file.resolve())

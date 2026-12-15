@@ -225,7 +225,7 @@ def print_skipped(skipped: list[tuple[str, str]]) -> None:
             print(f"      Fix: rename the file to match experiment_name, or remove/fix "
                   f"the experiment_name field in {name}.toml (the file name is the source of truth).")
         if "engines is mandatory" in reason:
-            print(f'      Fix: add engines = ["elasticsearch", "manticoresearch"] (or just one) '
+            print(f'      Fix: add engines = ["elasticsearch", "manticoresearch", "postgres"] (or a subset) '
                   f"under [experiment] in {name}.toml.")
 
 
