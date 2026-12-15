@@ -3,6 +3,7 @@ import time
 
 from pathlib import Path
 
+import ir_datasets
 from dotenv import load_dotenv
 
 from src.benchmark.metadata import observed_engine_metadata
@@ -162,6 +163,7 @@ def run_experiment(
                 metadata["dataset"].update(
                     identifier=dataset.name,
                     query_families=getattr(dataset, "query_prefixes", None),
+                    ir_datasets_version=ir_datasets.__version__,
                 )
 
                 def record_query_count(count: int) -> None:
@@ -177,6 +179,8 @@ def run_experiment(
                     reindex=True,
                     doc_limit=config.benchmark.doc_limit,
                     batch_size=config.benchmark.batch_size,
+                    fields=config.search.fields,
+                    query_type=config.search.query_type,
                     prepare_dataset=False,
                     on_query_count=record_query_count,
                 )

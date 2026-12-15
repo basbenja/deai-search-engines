@@ -151,13 +151,19 @@ class ElasticsearchEngine(SearchEngine):
         fields: list[str] | None = None,
         limit: int = 10,
         source: list[str] | None = None,
+        query_type: str = "keyword",
     ) -> SearchResult:
         if fields is None:
             # By default, the query will look in all the text fields of the table
             fields = self._get_text_fields(table)
+        # fields entries may carry a boost ("title^3"), understood natively.
+        multi_match: dict[str, Any] = {"query": query, "fields": fields}
+        if query_type == "phrase":
+            multi_match["type"] = "phrase"
+        # "keyword" keeps the default: best_fields with operator "or".
         response = self.client.search(
             index=table,
-            query={"multi_match": {"query": query, "fields": fields}},
+            query={"multi_match": multi_match},
             size=limit,
             source=source,  # None: the whole _source
         )

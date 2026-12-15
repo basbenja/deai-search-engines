@@ -1,0 +1,24 @@
+# Experiment 9 - ES-only: heap 256m (OFAT: only elasticsearch.heap_per_node changes)
+# Dataset: trec_covid
+# Baseline values (restated in every file so the base config.toml cannot leak in):
+# 1 node (ES shards default to one per node), k=10, equal field weights, keyword
+# queries, batch_size 1000, 1 CPU / 1 GB per node, ES heap 512m, 0 replicas,
+# full corpus (no doc_limit).
+[experiment]
+engines = ["elasticsearch"]
+
+[benchmark]
+dataset_name = "trec_covid"
+k = 10
+batch_size = 1000
+
+[cluster]
+nodes = 1
+
+[resources_per_node]
+cpus = 1.0
+memory = "1g"
+
+[elasticsearch]
+heap_per_node = "256m"
+replicas = 0

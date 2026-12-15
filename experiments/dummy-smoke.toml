@@ -1,0 +1,23 @@
+# Smoke test: tiny corpus, few repetitions, both engines. Fast end-to-end check
+# that indexing, search, metrics, resource sampling and storage reporting work.
+[experiment]
+engines = ["elasticsearch", "manticoresearch"]
+
+[benchmark]
+dataset_name = "trec_covid"
+doc_limit = 1_000
+k = 10
+repetitions = 1
+warmup = 1
+batch_size = 500
+
+[cluster]
+nodes = 1
+
+[resources_per_node]
+cpus = 1.0
+memory = "1g"
+
+[elasticsearch]
+heap_per_node = "512m"
+replicas = 0

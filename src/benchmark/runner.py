@@ -217,6 +217,8 @@ def run_queries(
     repetitions: int = 5,
     warmup: int = 1,
     *,
+    fields: list[str] | None = None,
+    query_type: str = "keyword",
     timings: dict[str, float] | None = None,
     on_query_count: Callable[[int], None] | None = None,
     queries: list[Query] | None = None,
@@ -240,7 +242,10 @@ def run_queries(
                 row = dict(query_id=query.query_id, query_text=query.text, repetition=repetition, warmup=is_warmup)
                 start = time.perf_counter()
                 try:
-                    result = engine.search(table, query.text, limit=k, source=source)
+                    result = engine.search(
+                        table, query.text, fields=fields, limit=k, source=source,
+                        query_type=query_type,
+                    )
                 except Exception as exc:
                     client_ms = (time.perf_counter() - start) * 1000
                     status = getattr(exc, "status_code", getattr(exc, "status", None))
@@ -287,8 +292,14 @@ def run_queries(
     })
 
 
-def evaluate(runs: pd.DataFrame, qrels: Qrels, k: int = 10) -> pd.DataFrame:
+# Relevance metrics are always computed at this cutoff, independent of the
+# retrieval depth k: retrieving 100 results is still evaluated as ndcg@10.
+METRIC_CUTOFF = 10
+
+
+def evaluate(runs: pd.DataFrame, qrels: Qrels) -> pd.DataFrame:
     """Relevance metrics for every successful measured query repetition."""
+    k = METRIC_CUTOFF
     if "warmup" in runs:
         runs = runs.loc[~runs["warmup"]]
     if "success" in runs:
@@ -318,6 +329,8 @@ def run_benchmark(
     doc_limit: int | None = None,
     batch_size: int = 1000,
     *,
+    fields: list[str] | None = None,
+    query_type: str = "keyword",
     prepare_dataset: bool = True,
     on_query_count: Callable[[int], None] | None = None,
 ) -> BenchmarkResult:
@@ -347,10 +360,13 @@ def run_benchmark(
         )
 
     timings = {}
-    attempts = run_queries(engine, dataset, table, k, repetitions, warmup, timings=timings, queries=queries)
+    attempts = run_queries(
+        engine, dataset, table, k, repetitions, warmup,
+        fields=fields, query_type=query_type, timings=timings, queries=queries,
+    )
     runs = attempts.loc[~attempts["warmup"] & attempts["success"]].reset_index(drop=True)
     evaluation_start = time.perf_counter()
-    relevance = evaluate(runs, qrels, k)
+    relevance = evaluate(runs, qrels)
     timings["relevance_evaluation_seconds"] = time.perf_counter() - evaluation_start
     coverage = judgment_coverage(positive_by_query, indexing.indexed_positive_ids if indexing is not None else None)
     benchmark_end = time.perf_counter()
@@ -369,7 +385,10 @@ def run_benchmark(
         indexing=indexing,
         runs=runs,
         relevance=relevance,
-        params={"k": k, "repetitions": repetitions, "warmup": warmup, "doc_limit": doc_limit},
+        params={
+            "k": k, "repetitions": repetitions, "warmup": warmup, "doc_limit": doc_limit,
+            "fields": fields, "query_type": query_type,
+        },
         timings=timings,
         attempts=attempts,
         query_count=len(queries),

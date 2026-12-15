@@ -112,9 +112,12 @@ class SearchEngine(ABC):
         fields: list[str] | None = None,
         limit: int = 10,
         source: list[str] | None = None,
+        query_type: str = "keyword",
     ) -> SearchResult:
         """Full-text search for `query` in `fields` (all text fields if None).
 
+        `fields` entries may carry a boost, e.g. "title^3". `query_type` is
+        "keyword" (bag-of-words) or "phrase" (exact sequence of terms).
         `source` selects the fields returned in each hit (all if None). Returning
         only the needed ones (e.g. the id) avoids transferring the whole document.
         """

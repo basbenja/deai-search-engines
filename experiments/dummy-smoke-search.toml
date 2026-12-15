@@ -1,0 +1,27 @@
+# Smoke test for the [search] knobs: title boost + phrase queries on a tiny
+# corpus. Uses trec_covid because its documents have a title field.
+[experiment]
+engines = ["elasticsearch", "manticoresearch"]
+
+[benchmark]
+dataset_name = "trec_covid"
+doc_limit = 1_000
+k = 10
+repetitions = 1
+warmup = 1
+batch_size = 500
+
+[cluster]
+nodes = 1
+
+[resources_per_node]
+cpus = 1.0
+memory = "1g"
+
+[elasticsearch]
+heap_per_node = "512m"
+replicas = 0
+
+[search]
+fields = ["title^3", "text"]
+query_type = "phrase"

@@ -156,12 +156,29 @@ class ManticoreEngine(SearchEngine):
         fields: list[str] | None = None,
         limit: int = 10,
         source: list[str] | None = None,
+        query_type: str = "keyword",
     ) -> SearchResult:
-        # "*" searches all full-text fields; "f1,f2" searches only those
-        target = ",".join(fields) if fields else "*"
+        # "*" searches all full-text fields; "f1,f2" searches only those.
+        # Field entries may carry a weight ("title^3"): the field list itself
+        # rejects "^", so weights go through options.field_weights instead.
+        target_fields: list[str] = []
+        field_weights: dict[str, float] = {}
+        for f in fields or []:
+            name, sep, boost = f.partition("^")
+            target_fields.append(name)
+            if sep:
+                field_weights[name] = float(boost)
+        target = ",".join(target_fields) if target_fields else "*"
+        if query_type == "phrase":
+            match_query = {"match_phrase": {target: query}}
+        else:
+            # "keyword": plain match, a doc matching any term can rank
+            match_query = {"match": {target: query}}
         request: dict[str, Any] = {
-            "table": table, "query": {"match": {target: query}}, "limit": limit
+            "table": table, "query": match_query, "limit": limit
         }
+        if field_weights:
+            request["options"] = {"field_weights": field_weights}
         if source is not None:
             request["_source"] = source
         response = self.search_api.search(request)
