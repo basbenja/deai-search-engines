@@ -1,6 +1,6 @@
 [experiment]
 experiment_name = "baseline"
-engines = ["elasticsearch", "manticoresearch"]
+engines = ["postgres","elasticsearch", "manticoresearch"]
 
 [benchmark]
 # The workload and how it is measured: identical for both engines
@@ -26,6 +26,8 @@ compose_file = "docker-compose.yml"
 # exceed 3 minutes under load) and for the engine client to answer
 startup_timeout = 600
 shutdown_after_run = true
+# Delete infra/<engine>/data/experiments/<name> after a successful run
+delete_data_after_run = true
 
 [cluster]
 nodes = 1
@@ -41,3 +43,14 @@ heap_per_node = "512m"
 # replicas = copies of the tables; at most cluster.nodes - 1; nodes - 1 mirrors
 # Manticore's full replication
 replicas = 0
+
+[postgres]
+# Single node only: an experiment with postgres needs cluster.nodes = 1.
+# Server settings; everything else keeps PostgreSQL's defaults.
+# maintenance_work_mem: memory for the GIN index build (PostgreSQL units: kB, MB, GB)
+maintenance_work_mem = "512MB"
+# Parallel workers per query; 0 = one process (default 2)
+max_parallel_workers_per_gather = 0
+# Ranking: "ts_rank" or "ts_rank_cd"; normalization 1 = divide by 1 + log(length)
+rank_function = "ts_rank"
+rank_normalization = 1

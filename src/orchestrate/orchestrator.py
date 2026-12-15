@@ -1,4 +1,7 @@
 import logging
+import os
+import shutil
+import subprocess
 import time
 
 from pathlib import Path
@@ -11,12 +14,14 @@ from src.benchmark.runner import run_benchmark
 from src.constants import MANTICORE_CLUSTER
 from src.engines.elasticsearch import ElasticsearchEngine
 from src.engines.manticoresearch import ManticoreEngine
+from src.engines.postgres import PostgresEngine
 from src.load_config import Settings, load_settings
 from src.orchestrate.dataset_manager import load_dataset
 from src.orchestrate.docker_manager import DockerManager
 from src.orchestrate.engine_manager import (
     generate_elasticsearch_override,
     generate_manticore_override,
+    generate_postgres_override,
     wait_until_ready,
 )
 
@@ -33,9 +38,14 @@ def _get_client(engine_name: str, config):
         # more than one node. With one, the cluster only adds write overhead.
         cluster = MANTICORE_CLUSTER if config.cluster.nodes > 1 else None
         return ManticoreEngine(cluster=cluster)
+    elif engine_name == "postgres":
+        return PostgresEngine(
+            rank_function=config.postgres.rank_function,
+            rank_normalization=config.postgres.rank_normalization,
+        )
     else:
         raise ValueError(
-            f"Unsupported engine: {engine_name}. Supported engines are: elasticsearch, manticoresearch"
+            f"Unsupported engine: {engine_name}. Supported engines are: elasticsearch, manticoresearch, postgres"
         )
 
 
@@ -44,6 +54,7 @@ def _get_compose_file(engine_name: str) -> str:
     compose_files = {
         "elasticsearch": "infra/elasticsearch/docker-compose.yml",
         "manticoresearch": "infra/manticoresearch/docker-compose.yml",
+        "postgres": "infra/postgres/docker-compose.yml",
     }
 
     if engine_name not in compose_files:
@@ -68,6 +79,14 @@ def _generate_override(engine, config):
         return generate_manticore_override(
             nodes=config.cluster.nodes,
             resources=config.resources_per_node,
+            experiment_name=config.experiment.experiment_name,
+            output_dir=output_dir,
+        )
+
+    elif engine == "postgres":
+        return generate_postgres_override(
+            resources=config.resources_per_node,
+            settings=config.postgres,
             experiment_name=config.experiment.experiment_name,
             output_dir=output_dir,
         )
@@ -99,13 +118,54 @@ def _prepare_data_directories(engine, config):
         for i in range(1, config.cluster.nodes + 1):
             (data_root / f"msdata0{i}").mkdir(parents=True, exist_ok=True)
 
+    elif engine == "postgres":
+        # The compose file mounts ./data/${PG_DATA_ROOT}/pgdata01. Created here
+        # so Docker doesn't create it as root: the container runs as this user
+        # (HOST_UID/HOST_GID) and must be able to write to it.
+        data_root = f"experiments/{config.experiment.experiment_name}"
+        Path(f"infra/postgres/data/{data_root}/pgdata01").mkdir(parents=True, exist_ok=True)
+        env["PG_DATA_ROOT"] = data_root
+        # Bash's $UID is not exported, so the compose file can't read it
+        env["HOST_UID"] = str(os.getuid())
+        env["HOST_GID"] = str(os.getgid())
+
     return env
+
+def _delete_data_directory(engine, config):
+    """Delete infra/<engine>/data/experiments/<experiment_name>. Containers must be stopped."""
+    engine_dirs = {
+        "elasticsearch": "elasticsearch",
+        "manticoresearch": "manticoresearch",
+        "postgres": "postgres",
+    }
+    experiments_dir = Path("infra") / engine_dirs[engine] / "data" / "experiments"
+    data_dir = experiments_dir / config.experiment.experiment_name
+    if not data_dir.exists():
+        return
+    try:
+        shutil.rmtree(data_dir)
+    except PermissionError:
+        # Files written by a container user other than ours (Manticore runs as
+        # UID 999): delete them from a container, which runs as root.
+        subprocess.run(
+            [
+                "docker", "run", "--rm",
+                "-v", f"{experiments_dir.resolve()}:/experiments",
+                "alpine", "rm", "-rf", f"/experiments/{data_dir.name}",
+            ],
+            check=True,
+            capture_output=True,
+        )
+    logger.info(f"Deleted data directory {data_dir}")
+
 
 def _get_service_name(engine, config):
     if engine == "elasticsearch":
         return f"es0{config.cluster.nodes}"
     elif engine == "manticoresearch":
         return f"manticore0{config.cluster.nodes}"
+    elif engine == "postgres":
+        return "postgres01"
 
 
 # This already coordinates setup, the workload, persistence, and cleanup.
@@ -210,6 +270,10 @@ def run_experiment(
             try:
                 if config.docker.shutdown_after_run:
                     docker.stop()
+                    # cleanup_start is set only when the run completed: a failed
+                    # run keeps its data for inspection.
+                    if config.docker.delete_data_after_run and cleanup_start is not None:
+                        _delete_data_directory(engine, config)
             finally:
                 if cleanup_start is not None:
                     cleanup_seconds = time.perf_counter() - cleanup_start

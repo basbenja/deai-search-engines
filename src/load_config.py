@@ -11,8 +11,7 @@ class Section(BaseModel):
 
 
 # 1. Define a BaseModel class for each [section] of config.toml
-Engine = Literal["elasticsearch", "manticoresearch"]
-QueryType = Literal["keyword", "phrase"]
+Engine = Literal["elasticsearch", "manticoresearch", "postgres"]
 
 
 class ExperimentConfig(Section):
@@ -68,6 +67,10 @@ class DockerConfig(Section):
     compose_file: str = "docker-compose.yml"
     startup_timeout: int = 120
     shutdown_after_run: bool = True
+    # Delete the experiment's data directory (infra/<engine>/data/experiments/<name>)
+    # after a successful run. Only with shutdown_after_run: a running container
+    # still uses it. A failed run keeps it, for inspection.
+    delete_data_after_run: bool = True
 
 
 class ElasticsearchConfig(Section):
@@ -75,6 +78,23 @@ class ElasticsearchConfig(Section):
     # None: one shard per cluster node (1 node -> 1 shard, 3 nodes -> 3 shards)
     shards: int | None = None
     replicas: int = 0
+
+
+class PostgresConfig(Section):
+    """Server settings (passed as `postgres -c name=value`) and ranking. Single node only.
+
+    Only the settings that change a measured result; the rest keep PostgreSQL's
+    defaults. Memory sizes use PostgreSQL units (kB, MB, GB; case-sensitive).
+    """
+    # GIN index build: with the default (64MB) the build flushes and merges many
+    # more times, which shows in the indexing time
+    maintenance_work_mem: str = "512MB"
+    # 0: one process per query. Default 2: with 1 CPU the workers only compete
+    # with the main process for the same CPU quota.
+    max_parallel_workers_per_gather: int = 0
+    rank_function: Literal["ts_rank", "ts_rank_cd"] = "ts_rank"
+    # Length normalization bit mask: 0 none, 1 = divide by 1 + log(length), ...
+    rank_normalization: int = 1
 
 
 # 2. Define the main class that groups all the sections
@@ -86,6 +106,19 @@ class Settings(Section):
     resources_per_node: ResourcesPerNodeConfig
     docker: DockerConfig
     elasticsearch: ElasticsearchConfig
+    # Optional section: existing config files without [postgres] still load
+    postgres: PostgresConfig = Field(default_factory=PostgresConfig)
+
+    @model_validator(mode="after")
+    def _check_postgres_nodes(self) -> "Settings":
+        # Postgres can't split one full-text index across nodes (that needs an
+        # extension such as Citus), so it only runs on a single node.
+        if "postgres" in self.experiment.engines and self.cluster.nodes != 1:
+            raise ValueError(
+                f"postgres runs on a single node, but cluster.nodes = {self.cluster.nodes}. "
+                "Use nodes = 1 or remove postgres from engines."
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_replicas(self) -> "Settings":
