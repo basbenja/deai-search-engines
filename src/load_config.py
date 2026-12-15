@@ -12,6 +12,7 @@ class Section(BaseModel):
 
 # 1. Define a BaseModel class for each [section] of config.toml
 Engine = Literal["elasticsearch", "manticoresearch", "postgres"]
+QueryType = Literal["keyword", "phrase"]
 
 
 class ExperimentConfig(Section):
