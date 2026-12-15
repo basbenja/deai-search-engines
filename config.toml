@@ -22,7 +22,9 @@ query_type = "keyword"
 
 [docker]
 compose_file = "docker-compose.yml"
-startup_timeout = 120
+# seconds to wait for a container to become healthy (ES startup alone can
+# exceed 3 minutes under load) and for the engine client to answer
+startup_timeout = 600
 shutdown_after_run = true
 
 [cluster]

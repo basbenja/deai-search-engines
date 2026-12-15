@@ -3,7 +3,6 @@ import time
 
 from pathlib import Path
 
-import ir_datasets
 from dotenv import load_dotenv
 
 from src.benchmark.metadata import observed_engine_metadata
@@ -135,7 +134,9 @@ def run_experiment(
         )
         cleanup_start = None
         try:
-            docker.start(service_name=service_name)
+            # ES startup can take minutes under CPU/memory contention; the
+            # compose --wait timeout must cover the worst case, not the average.
+            docker.start(service_name=service_name, timeout=config.docker.startup_timeout)
             # The replication cluster only makes sense with more than one node.
             # With one, it only adds overhead to every write (~10% slower bulk
             # inserts, measured), which Elasticsearch with replicas = 0 doesn't pay.
@@ -160,6 +161,10 @@ def run_experiment(
                 dataset = load_dataset(config)
                 dataset.prepare_for_indexing()
                 dataset_seconds = time.perf_counter() - dataset_start
+                # Local import: ir_datasets must only be imported after
+                # src.constants has loaded .env, otherwise it captures
+                # ~/.ir_datasets as its home (see src/datasets/irds.py).
+                import ir_datasets
                 metadata["dataset"].update(
                     identifier=dataset.name,
                     query_families=getattr(dataset, "query_prefixes", None),
