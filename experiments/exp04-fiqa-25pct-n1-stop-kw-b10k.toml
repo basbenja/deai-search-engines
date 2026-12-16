@@ -1,0 +1,30 @@
+[experiment]
+engines = ["postgres","elasticsearch", "manticoresearch"]
+
+[benchmark]
+dataset_name = "fiqa"
+batch_size = 10000
+remove_stopwords = true
+doc_limit = 14410
+
+[search]
+query_type = "keyword"
+
+[cluster]
+nodes = 1
+
+# Same total as 3 nodes x 2 CPU / 2 GB, so n1 vs n3 compares
+# distribution, not more hardware
+[resources_per_node]
+cpus = 6.0
+memory = "6g"
+
+[elasticsearch]
+# JVM heap = half of the node's memory; the rest is page cache
+heap_per_node = "3g"
+shards = 1
+replicas = 0
+
+[manticoresearch]
+shards = 1
+replicas = 0
