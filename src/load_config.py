@@ -85,6 +85,21 @@ class ElasticsearchConfig(Section):
     replicas: int = 0
 
 
+class ManticoreConfig(Section):
+    """Table layout, with the same meaning and defaults as [elasticsearch]."""
+    # None: one shard per cluster node (1 node -> 1 shard, 3 nodes -> 3 shards)
+    shards: int | None = Field(default=None, ge=1, le=3000)
+    # Extra copies of each shard (Manticore's rf = replicas + 1)
+    replicas: int = Field(default=0, ge=0)
+
+    def one_shard_on_every_node(self, nodes: int) -> bool:
+        """A single shard with a copy on every node (with 1 node: shards = 1,
+        replicas = 0). A regular real-time table already has this layout
+        (replicated through the cluster when nodes > 1), so no sharded table is
+        needed, nor Manticore Buddy routing every request."""
+        return self.shards == 1 and self.replicas == nodes - 1
+
+
 class PostgresConfig(Section):
     """Server settings (passed as `postgres -c name=value`) and ranking. Single node only.
 
@@ -111,7 +126,8 @@ class Settings(Section):
     resources_per_node: ResourcesPerNodeConfig
     docker: DockerConfig
     elasticsearch: ElasticsearchConfig
-    # Optional section: existing config files without [postgres] still load
+    # Optional sections: existing config files without them still load
+    manticoresearch: ManticoreConfig = Field(default_factory=ManticoreConfig)
     postgres: PostgresConfig = Field(default_factory=PostgresConfig)
 
     @model_validator(mode="after")
@@ -129,15 +145,20 @@ class Settings(Section):
     def _check_replicas(self) -> "Settings":
         # ES never puts a replica on the same node as its primary: with more
         # replicas than nodes - 1, some stay unassigned and the cluster is yellow.
+        # Manticore rejects rf > nodes when the table is created.
         max_replicas = self.cluster.nodes - 1
-        if self.elasticsearch.replicas > max_replicas:
-            raise ValueError(
-                f"elasticsearch.replicas = {self.elasticsearch.replicas} but a "
-                f"{self.cluster.nodes}-node cluster holds at most {max_replicas}"
-            )
-        # Default: one shard per node, so the index actually spreads over the cluster
-        if self.elasticsearch.shards is None:
-            self.elasticsearch.shards = self.cluster.nodes
+        for name, section in (
+            ("elasticsearch", self.elasticsearch),
+            ("manticoresearch", self.manticoresearch),
+        ):
+            if section.replicas > max_replicas:
+                raise ValueError(
+                    f"{name}.replicas = {section.replicas} but a "
+                    f"{self.cluster.nodes}-node cluster holds at most {max_replicas}"
+                )
+            # Default: one shard per node, so the index actually spreads over the cluster
+            if section.shards is None:
+                section.shards = self.cluster.nodes
         return self
 
     @classmethod

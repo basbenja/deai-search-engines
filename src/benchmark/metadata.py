@@ -107,6 +107,12 @@ def deployment_metadata(config: Settings, engine: str) -> dict:
         "elasticsearch_jvm_heap_per_node": config.elasticsearch.heap_per_node if engine == "elasticsearch" else None,
         "elasticsearch_shards": config.elasticsearch.shards if engine == "elasticsearch" else None,
         "elasticsearch_replicas": config.elasticsearch.replicas if engine == "elasticsearch" else None,
+        "manticore_shards": config.manticoresearch.shards if engine == "manticoresearch" else None,
+        "manticore_replicas": config.manticoresearch.replicas if engine == "manticoresearch" else None,
+        "manticore_sharded_table": (
+            not config.manticoresearch.one_shard_on_every_node(config.cluster.nodes)
+            if engine == "manticoresearch" else None
+        ),
         "manticore_replication": None,
         "postgres_settings": config.postgres.model_dump() if engine == "postgres" else None,
     }

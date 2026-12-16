@@ -44,8 +44,15 @@ memory = "1g"
 # heap_per_node = JVM heap, keep it <= half of resources_per_node.memory
 heap_per_node = "512m"
 # shards omitted: defaults to one shard per cluster node (nodes = 1 -> 1 shard)
-# replicas = copies of the tables; at most cluster.nodes - 1; nodes - 1 mirrors
-# Manticore's full replication
+# replicas = extra copies of each shard; at most cluster.nodes - 1
+replicas = 0
+
+[manticoresearch]
+# Same meaning and defaults as [elasticsearch]: keep both equal for a fair comparison.
+# shards omitted: one shard per cluster node. More than one shard (or one shard
+# not copied to every node) creates a sharded table (shards='N' rf='replicas + 1').
+# shards = 1 with replicas = nodes - 1 (one shard on every node) creates a
+# regular real-time table, fully replicated.
 replicas = 0
 
 [postgres]

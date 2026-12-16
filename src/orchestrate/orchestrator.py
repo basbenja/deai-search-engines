@@ -38,8 +38,12 @@ def _get_client(engine_name: str, config):
     elif engine_name == "manticoresearch":
         # Same rule as the setup step in run_experiment: replicate only with
         # more than one node. With one, the cluster only adds write overhead.
-        cluster = MANTICORE_CLUSTER if config.cluster.nodes > 1 else None
-        return ManticoreEngine(cluster=cluster)
+        nodes = config.cluster.nodes
+        cluster = MANTICORE_CLUSTER if nodes > 1 else None
+        layout = config.manticoresearch
+        if layout.one_shard_on_every_node(nodes):
+            return ManticoreEngine(cluster=cluster)
+        return ManticoreEngine(cluster=cluster, shards=layout.shards, replicas=layout.replicas)
     elif engine_name == "postgres":
         return PostgresEngine(
             rank_function=config.postgres.rank_function,
