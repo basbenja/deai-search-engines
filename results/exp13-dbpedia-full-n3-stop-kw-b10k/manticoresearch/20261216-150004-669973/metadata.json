@@ -1,0 +1,58 @@
+{
+  "experiment_name": "exp13-dbpedia-full-n3-stop-kw-b10k",
+  "execution_id": "20261216-150004-669973",
+  "started_at": "2026-12-16T15:00:04.669973+00:00",
+  "ended_at": "2026-12-16T15:01:12.313003+00:00",
+  "status": "failed",
+  "host": {
+    "cpu_model": "12th Gen Intel(R) Core(TM) i7-1255U",
+    "logical_cpus": 12,
+    "physical_cores": 10,
+    "total_ram_bytes": 15896821760,
+    "operating_system": "Ubuntu 26.04.1 LTS",
+    "kernel_version": "7.0.0-48-generic",
+    "architecture": "x86_64"
+  },
+  "environment": {
+    "python_version": "3.13.5",
+    "docker_version": "Docker version 27.1.1, build 6312585",
+    "git_commit": "a040e31a5ac089ccbf1fadb05e4befb5d9dedc69",
+    "git_dirty": true
+  },
+  "deployment": {
+    "configured_nodes": 3,
+    "configured_cpus_per_node": 2.0,
+    "configured_memory_per_node": "2g",
+    "elasticsearch_jvm_heap_per_node": null,
+    "elasticsearch_shards": null,
+    "elasticsearch_replicas": null,
+    "manticore_shards": 3,
+    "manticore_replicas": 0,
+    "manticore_sharded_table": true,
+    "manticore_replication": {
+      "enabled": true,
+      "cluster_name": "deai"
+    },
+    "postgres_settings": null
+  },
+  "engine": {
+    "name": "manticoresearch",
+    "version": null,
+    "info": null
+  },
+  "dataset": {
+    "identifier": "beir/dbpedia-entity/test",
+    "query_families": [
+      "INEX_LD"
+    ],
+    "query_sources": null,
+    "query_count": 84,
+    "requested_documents": null,
+    "indexed_documents": null,
+    "ir_datasets_version": "0.6.3"
+  },
+  "error": {
+    "type": "ValueError",
+    "traceback": "  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/src/benchmark/results.py\", line 90, in record_execution\n    yield out_dir\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/src/orchestrate/orchestrator.py\", line 253, in run_experiment\n    result = run_benchmark(\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/src/benchmark/runner.py\", line 383, in run_benchmark\n    indexing = index_dataset(\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/src/benchmark/runner.py\", line 200, in index_dataset\n    engine.create_table(table, schema)\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/src/engines/manticoresearch.py\", line 134, in create_table\n    self._sql(f\"CREATE TABLE {self._qualified(table)} ({columns}){options}\")\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/src/engines/manticoresearch.py\", line 371, in _sql\n    results = api.sql(query, raw_response=True).actual_instance\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/pydantic/_internal/_validate_call.py\", line 40, in wrapper_function\n    return wrapper(*args, **kwargs)\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/pydantic/_internal/_validate_call.py\", line 137, in __call__\n    res = self.__pydantic_validator__.validate_python(pydantic_core.ArgsKwargs(args, kwargs))\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/manticoresearch/api/utils_api.py\", line 108, in sql\n    return self.api_client.response_deserialize(\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/manticoresearch/api_client.py\", line 321, in response_deserialize\n    return_data = self.deserialize(response_text, response_type, content_type)\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/manticoresearch/api_client.py\", line 428, in deserialize\n    return self.__deserialize(data, response_type)\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/manticoresearch/api_client.py\", line 475, in __deserialize\n    return self.__deserialize_model(data, klass)\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/manticoresearch/api_client.py\", line 805, in __deserialize_model\n    return klass.from_dict(data)\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/manticoresearch/models/sql_response.py\", line 82, in from_dict\n    return cls.from_json(json.dumps(obj))\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/manticoresearch/models/sql_response.py\", line 112, in from_json\n    raise ValueError(\"No match found when deserializing the JSON string into SqlResponse with oneOf schemas: List[object], SqlObjResponse. Details: \" + \", \".join(error_messages))\n"
+  }
+}

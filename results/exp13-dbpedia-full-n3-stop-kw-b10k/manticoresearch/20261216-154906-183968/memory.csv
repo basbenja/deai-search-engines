@@ -1,0 +1,10 @@
+elapsed_seconds,container,memory_bytes,running_min_bytes,running_avg_bytes,running_peak_bytes
+2.236,exp13-dbpedia-full-n3-stop-kw-b10k-manticoresearch-manticore01-1,63984108,63984108,63984108,63984108
+2.236,exp13-dbpedia-full-n3-stop-kw-b10k-manticoresearch-manticore02-1,64434995,64434995,64434995,64434995
+2.236,exp13-dbpedia-full-n3-stop-kw-b10k-manticoresearch-manticore03-1,63795364,63795364,63795364,63795364
+6.25,exp13-dbpedia-full-n3-stop-kw-b10k-manticoresearch-manticore01-1,80226550,63984108,72105329,80226550
+6.25,exp13-dbpedia-full-n3-stop-kw-b10k-manticoresearch-manticore02-1,72624374,64434995,68529684,72624374
+6.25,exp13-dbpedia-full-n3-stop-kw-b10k-manticoresearch-manticore03-1,72079114,63795364,67937239,72079114
+8.257,exp13-dbpedia-full-n3-stop-kw-b10k-manticoresearch-manticore01-1,80645980,63984108,74952213,80645980
+8.257,exp13-dbpedia-full-n3-stop-kw-b10k-manticoresearch-manticore02-1,72509030,64434995,69856133,72624374
+8.257,exp13-dbpedia-full-n3-stop-kw-b10k-manticoresearch-manticore03-1,71879885,63795364,69251454,72079114

@@ -1,0 +1,32 @@
+[experiment]
+engines = ["postgres","elasticsearch", "manticoresearch"]
+
+[benchmark]
+dataset_name = "dbpedia"
+batch_size = 10000
+remove_stopwords = true
+# doc_limit = (no doc limit = full corpus)
+
+[search]
+query_type = "keyword"
+
+[cluster]
+nodes = 3
+
+# Same total as 1 node x 6 CPU / 6 GB (exp03), so n1 vs n3 compares
+# distribution, not more hardware
+[resources_per_node]
+cpus = 2.0
+memory = "2g"
+
+[elasticsearch]
+# JVM heap = half of the node's memory; the rest is page cache
+heap_per_node = "1g"
+# One shard per node, no copies: the data is split across the 3 nodes
+shards = 3
+replicas = 0
+
+[manticoresearch]
+# Same layout as Elasticsearch: creates a sharded table (shards='3' rf='1')
+shards = 3
+replicas = 0

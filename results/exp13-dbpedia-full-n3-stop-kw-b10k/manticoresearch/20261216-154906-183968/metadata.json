@@ -1,0 +1,58 @@
+{
+  "experiment_name": "exp13-dbpedia-full-n3-stop-kw-b10k",
+  "execution_id": "20261216-154906-183968",
+  "started_at": "2026-12-16T15:49:06.183968+00:00",
+  "ended_at": "2026-12-16T15:49:43.195008+00:00",
+  "status": "failed",
+  "host": {
+    "cpu_model": "12th Gen Intel(R) Core(TM) i7-1255U",
+    "logical_cpus": 12,
+    "physical_cores": 10,
+    "total_ram_bytes": 15896821760,
+    "operating_system": "Ubuntu 26.04.1 LTS",
+    "kernel_version": "7.0.0-48-generic",
+    "architecture": "x86_64"
+  },
+  "environment": {
+    "python_version": "3.13.5",
+    "docker_version": "Docker version 27.1.1, build 6312585",
+    "git_commit": "a040e31a5ac089ccbf1fadb05e4befb5d9dedc69",
+    "git_dirty": true
+  },
+  "deployment": {
+    "configured_nodes": 3,
+    "configured_cpus_per_node": 2.0,
+    "configured_memory_per_node": "2g",
+    "elasticsearch_jvm_heap_per_node": null,
+    "elasticsearch_shards": null,
+    "elasticsearch_replicas": null,
+    "manticore_shards": 3,
+    "manticore_replicas": 0,
+    "manticore_sharded_table": true,
+    "manticore_replication": {
+      "enabled": true,
+      "cluster_name": "deai"
+    },
+    "postgres_settings": null
+  },
+  "engine": {
+    "name": "manticoresearch",
+    "version": null,
+    "info": null
+  },
+  "dataset": {
+    "identifier": "beir/dbpedia-entity/test",
+    "query_families": [
+      "INEX_LD"
+    ],
+    "query_sources": null,
+    "query_count": 84,
+    "requested_documents": null,
+    "indexed_documents": null,
+    "ir_datasets_version": "0.6.3"
+  },
+  "error": {
+    "type": "ServiceException",
+    "traceback": "  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/src/benchmark/results.py\", line 90, in record_execution\n    yield out_dir\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/src/orchestrate/orchestrator.py\", line 253, in run_experiment\n    result = run_benchmark(\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/src/benchmark/runner.py\", line 383, in run_benchmark\n    indexing = index_dataset(\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/src/benchmark/runner.py\", line 206, in index_dataset\n    inserted = engine.bulk_insert_acknowledged(table, documents, batch_size)\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/src/engines/base.py\", line 94, in bulk_insert_acknowledged\n    return self.bulk_insert(table, docs, batch_size)\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/src/engines/manticoresearch.py\", line 187, in bulk_insert\n    response = self.index_api.bulk(body)\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/pydantic/_internal/_validate_call.py\", line 40, in wrapper_function\n    return wrapper(*args, **kwargs)\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/pydantic/_internal/_validate_call.py\", line 137, in __call__\n    res = self.__pydantic_validator__.validate_python(pydantic_core.ArgsKwargs(args, kwargs))\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/manticoresearch/api/index_api.py\", line 111, in bulk\n    return self.api_client.response_deserialize(\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/manticoresearch/api_client.py\", line 324, in response_deserialize\n    raise ApiException.from_response(\n  File \"/home/basbenja/DEAI/advanced-databases/project/deai-search-engines/.venv/lib/python3.13/site-packages/manticoresearch/exceptions.py\", line 162, in from_response\n    raise ServiceException(http_resp=http_resp, body=body, data=data)\n"
+  }
+}
