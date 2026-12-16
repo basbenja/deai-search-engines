@@ -25,6 +25,7 @@ remove_stopwords = false
 query_type = "keyword"
 
 [docker]
+sample_memory = true
 compose_file = "docker-compose.yml"
 # seconds to wait for a container to become healthy (ES startup alone can
 # exceed 3 minutes under load) and for the engine client to answer
@@ -37,8 +38,8 @@ delete_data_after_run = true
 nodes = 1
 
 [resources_per_node]
-cpus = 1.0
-memory = "1g"
+cpus = 2.0
+memory = "2g"
 
 [elasticsearch]
 # heap_per_node = JVM heap, keep it <= half of resources_per_node.memory
@@ -61,7 +62,7 @@ replicas = 0
 # maintenance_work_mem: memory for the GIN index build (PostgreSQL units: kB, MB, GB)
 maintenance_work_mem = "512MB"
 # Parallel workers per query; 0 = one process (default 2)
-max_parallel_workers_per_gather = 0
+max_parallel_workers_per_gather = 2
 # Ranking: "ts_rank" or "ts_rank_cd"; normalization 1 = divide by 1 + log(length)
 rank_function = "ts_rank"
 rank_normalization = 1
