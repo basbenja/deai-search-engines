@@ -10,10 +10,9 @@ services:
     # ES_DATA_ROOT selects the data root: "manual" (default, human-run cluster)
     # or "experiments/<experiment_name>" when launched by the orchestrator.
     # chown whatever data dirs exist: a 1-node experiment only has esdata01.
-    entrypoint: ["sh", "-c", "chown -R 1000:0 /data/es /data/kibanadata"]
+    entrypoint: ["sh", "-c", "chown -R 1000:0 /data/es"]
     volumes:
       - ./data/${ES_DATA_ROOT:-manual}:/data/es
-      - ./data/kibanadata:/data/kibanadata
     restart: "no"
 
   es01:
@@ -111,33 +110,6 @@ services:
         [
           "CMD-SHELL",
           "curl -s http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'",
-        ]
-      interval: 10s
-      timeout: 10s
-      retries: 120
-
-  kibana:
-    depends_on:
-      es01:
-        condition: service_healthy
-      es02:
-        condition: service_healthy
-      es03:
-        condition: service_healthy
-    image: docker.elastic.co/kibana/kibana:9.5.6
-    volumes:
-      - ./data/kibanadata:/usr/share/kibana/data
-    ports:
-      - 5601:5601
-    environment:
-      - SERVERNAME=kibana
-      - ELASTICSEARCH_HOSTS=http://es01:9200
-    mem_limit: 1g
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "curl -s -I http://localhost:5601 | grep -q 'HTTP/1.1 302 Found'",
         ]
       interval: 10s
       timeout: 10s
