@@ -1,0 +1,5 @@
+elapsed_seconds,container,memory_bytes,running_min_bytes,running_avg_bytes,running_peak_bytes
+2.122,exp08-trec_covid-50pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,35221668,35221668,35221668,35221668
+6.13,exp08-trec_covid-50pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,220725248,35221668,127973458,220725248
+10.138,exp08-trec_covid-50pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,322751693,35221668,192899536,322751693
+12.142,exp08-trec_covid-50pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,328099430,35221668,226699510,328099430

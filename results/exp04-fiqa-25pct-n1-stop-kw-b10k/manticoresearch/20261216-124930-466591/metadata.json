@@ -1,0 +1,52 @@
+{
+  "experiment_name": "exp04-fiqa-25pct-n1-stop-kw-b10k",
+  "execution_id": "20261216-124930-466591",
+  "started_at": "2026-12-16T12:49:30.466591+00:00",
+  "ended_at": "2026-12-16T12:49:47.955923+00:00",
+  "status": "completed",
+  "host": {
+    "cpu_model": "12th Gen Intel(R) Core(TM) i7-1255U",
+    "logical_cpus": 12,
+    "physical_cores": 10,
+    "total_ram_bytes": 15896821760,
+    "operating_system": "Ubuntu 26.04.1 LTS",
+    "kernel_version": "7.0.0-48-generic",
+    "architecture": "x86_64"
+  },
+  "environment": {
+    "python_version": "3.13.5",
+    "docker_version": "Docker version 27.1.1, build 6312585",
+    "git_commit": "ab432bb9a297279991590ee920888d904d95fc7d",
+    "git_dirty": true
+  },
+  "deployment": {
+    "configured_nodes": 1,
+    "configured_cpus_per_node": 6.0,
+    "configured_memory_per_node": "6g",
+    "elasticsearch_jvm_heap_per_node": null,
+    "elasticsearch_shards": null,
+    "elasticsearch_replicas": null,
+    "manticore_shards": 1,
+    "manticore_replicas": 0,
+    "manticore_sharded_table": false,
+    "manticore_replication": {
+      "enabled": false,
+      "cluster_name": null
+    },
+    "postgres_settings": null
+  },
+  "engine": {
+    "name": "manticoresearch",
+    "version": "32.1.3 9d4cd4df2@26112010 (columnar 14.5.8 12f86b4@26111616) (secondary 14.5.8 12f86b4@26111616) (knn 14.5.8 12f86b4@26111616) (embeddings 1.1.1 12f86b4@26111616) (buddy v4.4.11+26111914-73139908)",
+    "info": null
+  },
+  "dataset": {
+    "identifier": "beir/fiqa/test",
+    "query_families": null,
+    "query_sources": null,
+    "query_count": 648,
+    "requested_documents": 14410,
+    "indexed_documents": 14410,
+    "ir_datasets_version": "0.6.3"
+  }
+}

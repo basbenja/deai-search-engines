@@ -1,0 +1,5 @@
+elapsed_seconds,container,memory_bytes,running_min_bytes,running_avg_bytes,running_peak_bytes
+2.082,exp07-trec_covid-25pct-n1-stop-kw-b10k-elasticsearch-es01-1,3823594635,3823594635,3823594635,3823594635
+6.089,exp07-trec_covid-25pct-n1-stop-kw-b10k-elasticsearch-es01-1,3854733148,3823594635,3839163892,3854733148
+10.101,exp07-trec_covid-25pct-n1-stop-kw-b10k-elasticsearch-es01-1,3886945403,3823594635,3855091062,3886945403
+12.104,exp07-trec_covid-25pct-n1-stop-kw-b10k-elasticsearch-es01-1,3889092887,3823594635,3863591518,3889092887

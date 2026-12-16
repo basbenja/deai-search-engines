@@ -1,0 +1,7 @@
+elapsed_seconds,container,memory_bytes,running_min_bytes,running_avg_bytes,running_peak_bytes
+2.103,exp09-trec_covid-full-n1-stop-kw-b10k-manticoresearch-manticore01-1,34980495,34980495,34980495,34980495
+6.111,exp09-trec_covid-full-n1-stop-kw-b10k-manticoresearch-manticore01-1,256481690,34980495,145731092,256481690
+10.119,exp09-trec_covid-full-n1-stop-kw-b10k-manticoresearch-manticore01-1,377382502,34980495,222948229,377382502
+14.128,exp09-trec_covid-full-n1-stop-kw-b10k-manticoresearch-manticore01-1,410832077,34980495,269919191,410832077
+18.139,exp09-trec_covid-full-n1-stop-kw-b10k-manticoresearch-manticore01-1,450782822,34980495,306091917,450782822
+20.142,exp09-trec_covid-full-n1-stop-kw-b10k-manticoresearch-manticore01-1,451097395,34980495,330259497,451097395

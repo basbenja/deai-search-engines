@@ -1,0 +1,9 @@
+elapsed_seconds,container,memory_bytes,running_min_bytes,running_avg_bytes,running_peak_bytes
+1.915,exp07-trec_covid-25pct-n1-stop-kw-b10k-postgres-postgres01-1,33481032,33481032,33481032,33481032
+5.924,exp07-trec_covid-25pct-n1-stop-kw-b10k-postgres-postgres01-1,98387886,33481032,65934459,98387886
+9.934,exp07-trec_covid-25pct-n1-stop-kw-b10k-postgres-postgres01-1,181927936,33481032,104598951,181927936
+13.94,exp07-trec_covid-25pct-n1-stop-kw-b10k-postgres-postgres01-1,181927936,33481032,123931198,181927936
+17.95,exp07-trec_covid-25pct-n1-stop-kw-b10k-postgres-postgres01-1,182452224,33481032,135635403,182452224
+21.956,exp07-trec_covid-25pct-n1-stop-kw-b10k-postgres-postgres01-1,182032794,33481032,143368301,182452224
+25.963,exp07-trec_covid-25pct-n1-stop-kw-b10k-postgres-postgres01-1,185178522,33481032,149341190,185178522
+29.971,exp07-trec_covid-25pct-n1-stop-kw-b10k-postgres-postgres01-1,185702810,33481032,153886392,185702810

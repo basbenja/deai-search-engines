@@ -1,0 +1,6 @@
+elapsed_seconds,container,memory_bytes,running_min_bytes,running_avg_bytes,running_peak_bytes
+2.044,exp08-trec_covid-50pct-n1-stop-kw-b10k-elasticsearch-es01-1,3827889603,3827889603,3827889603,3827889603
+6.055,exp08-trec_covid-50pct-n1-stop-kw-b10k-elasticsearch-es01-1,3876207985,3827889603,3852048794,3876207985
+10.063,exp08-trec_covid-50pct-n1-stop-kw-b10k-elasticsearch-es01-1,3901977788,3827889603,3868691792,3901977788
+14.074,exp08-trec_covid-50pct-n1-stop-kw-b10k-elasticsearch-es01-1,3934190043,3827889603,3885066355,3934190043
+16.077,exp08-trec_covid-50pct-n1-stop-kw-b10k-elasticsearch-es01-1,3935263785,3827889603,3895105841,3935263785

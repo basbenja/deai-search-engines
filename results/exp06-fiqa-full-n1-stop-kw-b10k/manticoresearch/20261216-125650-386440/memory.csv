@@ -1,0 +1,6 @@
+elapsed_seconds,container,memory_bytes,running_min_bytes,running_avg_bytes,running_peak_bytes
+2.115,exp06-fiqa-full-n1-stop-kw-b10k-manticoresearch-manticore01-1,34854666,34854666,34854666,34854666
+6.124,exp06-fiqa-full-n1-stop-kw-b10k-manticoresearch-manticore01-1,196188570,34854666,115521618,196188570
+10.133,exp06-fiqa-full-n1-stop-kw-b10k-manticoresearch-manticore01-1,212126925,34854666,147723387,212126925
+14.14,exp06-fiqa-full-n1-stop-kw-b10k-manticoresearch-manticore01-1,214538650,34854666,164427203,214538650
+16.145,exp06-fiqa-full-n1-stop-kw-b10k-manticoresearch-manticore01-1,214328934,34854666,174407549,214538650

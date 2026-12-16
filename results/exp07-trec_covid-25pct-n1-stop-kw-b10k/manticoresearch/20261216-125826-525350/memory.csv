@@ -1,0 +1,4 @@
+elapsed_seconds,container,memory_bytes,running_min_bytes,running_avg_bytes,running_peak_bytes
+2.176,exp07-trec_covid-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,35599155,35599155,35599155,35599155
+6.184,exp07-trec_covid-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,265918874,35599155,150759014,265918874
+8.187,exp07-trec_covid-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,267911168,35599155,189809732,267911168

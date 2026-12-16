@@ -1,0 +1,52 @@
+{
+  "experiment": {
+    "experiment_name": "exp04-fiqa-25pct-n1-stop-kw-b10k",
+    "engines": [
+      "postgres",
+      "elasticsearch",
+      "manticoresearch"
+    ]
+  },
+  "benchmark": {
+    "dataset_name": "fiqa",
+    "k": 10,
+    "repetitions": 5,
+    "warmup": 1,
+    "doc_limit": 14410,
+    "batch_size": 10000,
+    "remove_stopwords": true
+  },
+  "search": {
+    "fields": null,
+    "query_type": "keyword"
+  },
+  "cluster": {
+    "nodes": 1
+  },
+  "resources_per_node": {
+    "cpus": 6.0,
+    "memory": "6g"
+  },
+  "docker": {
+    "sample_memory": true,
+    "compose_file": "docker-compose.yml",
+    "startup_timeout": 600,
+    "shutdown_after_run": true,
+    "delete_data_after_run": true
+  },
+  "elasticsearch": {
+    "heap_per_node": "3g",
+    "shards": 1,
+    "replicas": 0
+  },
+  "manticoresearch": {
+    "shards": 1,
+    "replicas": 0
+  },
+  "postgres": {
+    "maintenance_work_mem": "512MB",
+    "max_parallel_workers_per_gather": 2,
+    "rank_function": "ts_rank",
+    "rank_normalization": 1
+  }
+}

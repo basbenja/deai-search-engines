@@ -1,0 +1,9 @@
+elapsed_seconds,container,memory_bytes,running_min_bytes,running_avg_bytes,running_peak_bytes
+2.073,exp06-fiqa-full-n1-stop-kw-b10k-elasticsearch-es01-1,3833258312,3833258312,3833258312,3833258312
+6.106,exp06-fiqa-full-n1-stop-kw-b10k-elasticsearch-es01-1,3865470566,3833258312,3849364439,3865470566
+10.092,exp06-fiqa-full-n1-stop-kw-b10k-elasticsearch-es01-1,3880502952,3833258312,3859743943,3880502952
+14.101,exp06-fiqa-full-n1-stop-kw-b10k-elasticsearch-es01-1,3888019145,3833258312,3866812744,3888019145
+18.109,exp06-fiqa-full-n1-stop-kw-b10k-elasticsearch-es01-1,3897682821,3833258312,3872986759,3897682821
+22.118,exp06-fiqa-full-n1-stop-kw-b10k-elasticsearch-es01-1,3898756563,3833258312,3877281726,3898756563
+26.127,exp06-fiqa-full-n1-stop-kw-b10k-elasticsearch-es01-1,3899830305,3833258312,3880502952,3899830305
+28.131,exp06-fiqa-full-n1-stop-kw-b10k-elasticsearch-es01-1,3899830305,3833258312,3882918871,3899830305

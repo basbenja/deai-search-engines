@@ -1,0 +1,4 @@
+elapsed_seconds,container,memory_bytes,running_min_bytes,running_avg_bytes,running_peak_bytes
+1.949,exp04-fiqa-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,35945185,35945185,35945185,35945185
+5.956,exp04-fiqa-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,141767475,35945185,88856330,141767475
+9.964,exp04-fiqa-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,141767475,35945185,106493378,141767475

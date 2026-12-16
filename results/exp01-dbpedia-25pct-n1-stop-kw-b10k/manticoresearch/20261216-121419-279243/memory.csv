@@ -1,0 +1,16 @@
+elapsed_seconds,container,memory_bytes,running_min_bytes,running_avg_bytes,running_peak_bytes
+1.516,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,89139446,89139446,89139446,89139446
+5.034,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,201431450,89139446,145285448,201431450
+8.551,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,266548019,89139446,185706305,266548019
+12.069,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,333027738,89139446,222536663,333027738
+15.587,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,335544320,89139446,245138195,335544320
+19.103,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,365953024,89139446,265274000,365953024
+22.629,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,397305446,89139446,284135635,397305446
+26.17,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,430964736,89139446,302489272,430964736
+29.692,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,446378803,89139446,318476998,446378803
+33.208,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,459276288,89139446,332556927,459276288
+36.725,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,466721178,89139446,344753677,466721178
+40.242,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,474270925,89139446,355546781,474270925
+43.759,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,508664218,89139446,367325045,508664218
+47.277,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,525546291,89139446,378626563,525546291
+50.006,exp01-dbpedia-25pct-n1-stop-kw-b10k-manticoresearch-manticore01-1,512334234,89139446,387540408,525546291

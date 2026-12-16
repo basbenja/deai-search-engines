@@ -1,0 +1,15 @@
+elapsed_seconds,container,memory_bytes,running_min_bytes,running_avg_bytes,running_peak_bytes
+2.347,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,45550141,45550141,45550141,45550141
+6.355,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,90523566,45550141,68036854,90523566
+10.363,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,90575995,45550141,75549901,90575995
+14.37,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,90764739,45550141,79353610,90764739
+18.378,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,90607452,45550141,81604379,90764739
+22.387,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,91163197,45550141,83197515,91163197
+26.395,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,93889495,45550141,84724941,93889495
+30.403,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,93438607,45550141,85814149,93889495
+34.41,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,93365207,45550141,86653155,93889495
+38.417,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,93344236,45550141,87322264,93889495
+42.424,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,93512008,45550141,87884968,93889495
+46.433,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,93449093,45550141,88348645,93889495
+50.44,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,94277468,45550141,88804708,94277468
+52.444,exp04-fiqa-25pct-n1-stop-kw-b10k-postgres-postgres01-1,95378473,45550141,89274263,95378473
