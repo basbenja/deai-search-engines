@@ -41,6 +41,9 @@ class BenchmarkConfig(Section):
     # None means no limit: the full corpus is indexed.
     doc_limit: int | None = None
     batch_size: int = 5000
+    # Drop stopwords when analyzing TEXT fields (documents and queries). False keeps
+    # them: lowercase + stemmer only.
+    remove_stopwords: bool = False
 
 
 class SearchConfig(Section):

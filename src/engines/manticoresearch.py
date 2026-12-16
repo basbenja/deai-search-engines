@@ -22,9 +22,16 @@ _FIELD_TYPES: dict[FieldType, str] = {
 _FILTERABLE_TEXT = "string attribute indexed"
 
 # Language -> field morphology (lowercasing is always done by the charset_table).
-# Equivalent to the Elasticsearch analyzer: lowercase + Porter stemmer, no stopwords.
+# Equivalent to the Elasticsearch analyzer: lowercase + Porter stemmer.
 _LANGUAGE_MORPHOLOGY: dict[Language, str] = {
     Language.ENGLISH: "stem_en",
+}
+
+# Language -> Manticore's built-in stopword list ("en": 174 words). The list is
+# copied into the table (stopwords_list), so it replicates with it.
+# https://manual.manticoresearch.com/Creating_a_table/NLP_and_tokenization/Ignoring_stop-words
+_LANGUAGE_STOPWORDS: dict[Language, str] = {
+    Language.ENGLISH: "en",
 }
 
 
@@ -81,6 +88,14 @@ class ManticoreEngine(SearchEngine):
         options = ""
         if schema.language is not None:
             options = f" morphology='{_LANGUAGE_MORPHOLOGY[schema.language]}'"
+            if schema.remove_stopwords:
+                # stopwords_unstemmed='1': drop stopwords before stemming, as
+                # Elasticsearch and PostgreSQL do. By default Manticore drops
+                # them after, so "others" -> "other" would be dropped too.
+                options += (
+                    f" stopwords='{_LANGUAGE_STOPWORDS[schema.language]}'"
+                    " stopwords_unstemmed='1'"
+                )
 
         self._sql(f"CREATE TABLE {table} ({columns}){options}")
         if self.cluster is not None:

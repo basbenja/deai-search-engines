@@ -254,6 +254,7 @@ def run_experiment(
                         batch_size=config.benchmark.batch_size,
                         fields=config.search.fields,
                         query_type=config.search.query_type,
+                        remove_stopwords=config.benchmark.remove_stopwords,
                         prepare_dataset=False,
                         on_query_count=record_query_count,
                     )

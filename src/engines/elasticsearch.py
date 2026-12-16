@@ -16,12 +16,19 @@ _FIELD_TYPES: dict[FieldType, str] = {
     FieldType.BOOLEAN: "boolean",
 }
 
-# Language -> token filters of a custom analyzer. Built by hand instead of using
-# the built-in language analyzers (e.g. "english"), which also remove stopwords:
-# this matches Manticore's morphology (lowercase + stemmer, stopwords kept).
+# Language -> stemmer token filter of a custom analyzer. Built by hand instead of
+# using the built-in language analyzers (e.g. "english"), which always remove
+# stopwords: here stopword removal is optional (TableSchema.remove_stopwords).
 # https://www.elastic.co/docs/reference/text-analysis/analysis-porterstem-tokenfilter
-_LANGUAGE_FILTERS: dict[Language, list[str]] = {
-    Language.ENGLISH: ["lowercase", "porter_stem"],
+_LANGUAGE_STEMMERS: dict[Language, str] = {
+    Language.ENGLISH: "porter_stem",
+}
+
+# Language -> Elasticsearch's predefined stopword list (_english_: 33 words).
+# The stop filter keeps a gap in the positions, so phrases still need it filled.
+# https://www.elastic.co/docs/reference/text-analysis/analysis-stop-tokenfilter
+_LANGUAGE_STOPWORDS: dict[Language, str] = {
+    Language.ENGLISH: "_english_",
 }
 
 # Exact-value sub-field added to filterable TEXT fields (e.g. "brand.keyword").
@@ -73,15 +80,24 @@ class ElasticsearchEngine(SearchEngine):
         analyzer = None
         if schema.language is not None:
             analyzer = f"text_{schema.language}"
-            settings["analysis"] = {
-                "analyzer": {
-                    analyzer: {
-                        "type": "custom",
-                        "tokenizer": "standard",
-                        "filter": _LANGUAGE_FILTERS[schema.language],
+            analysis: dict[str, Any] = {}
+            filters = ["lowercase"]
+            if schema.remove_stopwords:
+                # Before the stemmer, as in PostgreSQL and Manticore
+                # (stopwords_unstemmed): the list holds unstemmed words.
+                stop_filter = f"stop_{schema.language}"
+                analysis["filter"] = {
+                    stop_filter: {
+                        "type": "stop",
+                        "stopwords": _LANGUAGE_STOPWORDS[schema.language],
                     }
                 }
+                filters.append(stop_filter)
+            filters.append(_LANGUAGE_STEMMERS[schema.language])
+            analysis["analyzer"] = {
+                analyzer: {"type": "custom", "tokenizer": "standard", "filter": filters}
             }
+            settings["analysis"] = analysis
 
         mappings = {
             "properties": {

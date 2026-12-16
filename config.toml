@@ -12,6 +12,10 @@ warmup = 1
 # doc_limit omitted: index the full corpus. Set e.g. doc_limit = 50_000 to cap it.
 # Number of documents per single bulk HTTP request
 batch_size = 1000
+# Drop stopwords from documents and queries, before stemming. Each engine uses its
+# own built-in list: ES _english_ (33 words), Postgres english.stop (127), Manticore en (174)
+# false: lowercase + stemmer only, every word is indexed
+remove_stopwords = false
 
 [search]
 # Fields to search, with optional ^boost, e.g. fields = ["title^3", "text"].

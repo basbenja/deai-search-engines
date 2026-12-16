@@ -14,7 +14,10 @@ class FieldType(StrEnum):
 
 
 class Language(StrEnum):
-    """Language used to stem text fields (lowercase + stemmer, no stopwords)."""
+    """Language used to stem text fields (lowercase + stemmer).
+
+    Stopwords are kept unless TableSchema.remove_stopwords is set.
+    """
 
     ENGLISH = "english"
 
@@ -37,6 +40,15 @@ class Field:
 class TableSchema:
     fields: Mapping[str, Field]
     language: Language | None = None  # None: no stemming
+    # Drop stopwords from TEXT fields at index and query time, before stemming.
+    # Each engine uses its own built-in list for `language`, so the lists differ:
+    # Elasticsearch _english_ (33 words), PostgreSQL english.stop (127),
+    # Manticore "en" (174).
+    remove_stopwords: bool = False
+
+    def __post_init__(self) -> None:
+        if self.remove_stopwords and self.language is None:
+            raise ValueError("remove_stopwords needs a language: the stopword list depends on it")
 
     @property
     def text_fields(self) -> list[str]:

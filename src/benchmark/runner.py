@@ -4,6 +4,7 @@
     print(result.summary())
 """
 
+import dataclasses
 import logging
 import math
 import time
@@ -172,11 +173,15 @@ def index_dataset(
     batch_size: int = 1000,
     *,
     positive_doc_ids: set[str] | None = None,
+    remove_stopwords: bool = False,
 ) -> IndexingResult:
     """Recreate the table, bulk insert from a prepared dataset, and verify visibility.
 
     Bulk ingestion includes streaming documents and request serialization.
+    `remove_stopwords` overrides the dataset schema's, so the benchmark config
+    decides the analysis for every engine.
     """
+    schema = dataclasses.replace(dataset.schema, remove_stopwords=remove_stopwords)
     indexed_positive_ids: set[str] = set()
     streamed_docs = 0
     id_field = dataset.id_field
@@ -192,7 +197,7 @@ def index_dataset(
 
     creation_start = time.perf_counter()
     engine.drop_table(table)
-    engine.create_table(table, dataset.schema)
+    engine.create_table(table, schema)
     bulk_start = time.perf_counter()
 
     documents = dataset.docs(limit=doc_limit)
@@ -350,6 +355,7 @@ def run_benchmark(
     *,
     fields: list[str] | None = None,
     query_type: str = "keyword",
+    remove_stopwords: bool = False,
     prepare_dataset: bool = True,
     on_query_count: Callable[[int], None] | None = None,
 ) -> BenchmarkResult:
@@ -375,7 +381,8 @@ def run_benchmark(
     if should_index:
         positive_doc_ids = set().union(*positive_by_query.values())
         indexing = index_dataset(
-            engine, dataset, table, doc_limit, batch_size, positive_doc_ids=positive_doc_ids
+            engine, dataset, table, doc_limit, batch_size,
+            positive_doc_ids=positive_doc_ids, remove_stopwords=remove_stopwords,
         )
 
     timings = {}
@@ -406,7 +413,7 @@ def run_benchmark(
         relevance=relevance,
         params={
             "k": k, "repetitions": repetitions, "warmup": warmup, "doc_limit": doc_limit,
-            "fields": fields, "query_type": query_type,
+            "fields": fields, "query_type": query_type, "remove_stopwords": remove_stopwords,
         },
         timings=timings,
         attempts=attempts,

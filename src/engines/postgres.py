@@ -29,8 +29,9 @@ _FIELD_TYPES: dict[FieldType, str] = {
 }
 
 # Language -> Snowball stemmer. The built-in "english" configuration also removes
-# stopwords, so a copy without them is created (see _ensure_ts_config), matching
-# the ES and Manticore analyzers: lowercase + stemmer, stopwords kept.
+# stopwords (english.stop: 127 words, checked before stemming), which is used as
+# is with TableSchema.remove_stopwords. Otherwise a copy without them is created
+# (see _ensure_ts_config): lowercase + stemmer, stopwords kept.
 # Snowball "english" is Porter2; ES (porter_stem) and Manticore (stem_en) use the
 # original Porter stemmer, so a few words stem differently.
 _SNOWBALL_LANGUAGES: dict[Language, str] = {
@@ -126,7 +127,7 @@ class PostgresEngine(SearchEngine):
         if not schema.text_fields:
             raise ValueError("The schema has no TEXT field to search")
 
-        ts_config = self._ensure_ts_config(schema.language)
+        ts_config = self._ensure_ts_config(schema.language, schema.remove_stopwords)
         # One tsvector column per TEXT field, like one inverted index per field in
         # ES. Each column keeps its own positions, so a phrase can't span two
         # fields (with a single tsvector joined with ||, the last word of one
@@ -494,11 +495,14 @@ class PostgresEngine(SearchEngine):
             self._tables[table] = json.loads(comment)
         return self._tables[table]
 
-    def _ensure_ts_config(self, language: Language | None) -> str:
+    def _ensure_ts_config(self, language: Language | None, remove_stopwords: bool = False) -> str:
         """Create (once per database) the text search configuration for `language`."""
         if language is None:
             return _NO_STEMMING_CONFIG
         snowball = _SNOWBALL_LANGUAGES[language]
+        if remove_stopwords:
+            # Built-in configuration: Snowball stemmer with its stopword list
+            return snowball
         dictionary = f"{snowball}_stem_nostop"
         config = f"{snowball}_nostop"
         with self._conn().transaction():
