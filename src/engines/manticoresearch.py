@@ -132,6 +132,12 @@ class ManticoreEngine(SearchEngine):
             # there is no ALTER CLUSTER ... ADD.
             options += f" shards='{self.shards}' rf='{self.replicas + 1}'"
             self._sql(f"CREATE TABLE {self._qualified(table)} ({columns}){options}")
+            # searchd can't parse this statement and hands it to Buddy, but its
+            # parse error stays on the HTTP connection: a /bulk sent next on it
+            # reports that error and rejects the whole batch. Any SQL statement
+            # clears it, so check that the sharded table was created.
+            if self._table_type(table) != "shard":
+                raise RuntimeError(f"Sharded table {table} was not created")
             self._sharded[table] = True
             return
 
