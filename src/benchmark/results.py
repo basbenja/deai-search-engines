@@ -80,6 +80,7 @@ def record_execution(
             dataset={
                 "identifier": None,
                 "query_families": None,
+                "query_sources": None,
                 "query_count": None,
                 "requested_documents": config.benchmark.doc_limit,
                 "indexed_documents": None,

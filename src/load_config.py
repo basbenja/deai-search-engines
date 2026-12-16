@@ -34,7 +34,7 @@ class BenchmarkConfig(Section):
     """The workload and how it is measured: identical for both engines."""
     # Every time a new dataset is made available should be added to the list of Literals
     # Underscores only: dataset_name is also used as the engine table name.
-    dataset_name: Literal["dbpedia", "fiqa", "trec_covid"] = "dbpedia"
+    dataset_name: Literal["dbpedia", "fiqa", "trec_covid", "msmarco_dl"] = "dbpedia"
     k: int = 10
     repetitions: int = 5
     warmup: int = 1

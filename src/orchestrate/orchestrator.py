@@ -230,6 +230,7 @@ def run_experiment(
                 metadata["dataset"].update(
                     identifier=dataset.name,
                     query_families=getattr(dataset, "query_prefixes", None),
+                    query_sources=getattr(dataset, "query_sources", None),
                     ir_datasets_version=ir_datasets.__version__,
                 )
 

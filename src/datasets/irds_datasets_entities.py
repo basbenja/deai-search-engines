@@ -59,3 +59,29 @@ def trec_covid_entity() -> IRDataset:
         "beir/trec-covid",
         TREC_COVID_SCHEMA,
     )
+
+# MS MARCO passage + TREC Deep Learning ---------------------------------------
+# Docs: GenericDoc(doc_id, text), 8.8M passages: there is no title field.
+# Queries: the judged queries of TREC DL 2019 (43) and 2020 (54), both over the
+# same corpus, with deep graded judgments (0-3). Official TREC DL evaluation
+# counts only grade >= 2 as relevant in binary metrics (recall, MAP).
+
+MSMARCO_PASSAGE_SCHEMA = TableSchema(
+    fields={
+        "doc_id": Field(FieldType.KEYWORD),
+        "text": Field(FieldType.TEXT),
+    },
+    language=Language.ENGLISH,
+)
+
+
+def msmarco_dl_entity() -> IRDataset:
+    """MS MARCO passage corpus with the TREC DL 2019 + 2020 judged queries."""
+    return IRDataset(
+        "msmarco-passage",
+        MSMARCO_PASSAGE_SCHEMA,
+        query_sources=(
+            "msmarco-passage/trec-dl-2019/judged",
+            "msmarco-passage/trec-dl-2020/judged",
+        ),
+    )
