@@ -101,7 +101,7 @@ def execution_environment() -> dict:
 
 def deployment_metadata(config: Settings, engine: str) -> dict:
     return {
-        "configured_nodes": config.cluster.nodes,
+        "configured_nodes": config.nodes_for(engine),
         "configured_cpus_per_node": config.resources_per_node.cpus,
         "configured_memory_per_node": config.resources_per_node.memory,
         "elasticsearch_jvm_heap_per_node": config.elasticsearch.heap_per_node if engine == "elasticsearch" else None,

@@ -241,8 +241,12 @@ def run_experiment(
                 def record_query_count(count: int) -> None:
                     metadata["dataset"]["query_count"] = count
 
-                service_prefix = "es" if engine == "elasticsearch" else "manticore"
-                services = [f"{service_prefix}{i:02}" for i in range(1, config.cluster.nodes + 1)]
+                service_prefix = {
+                    "elasticsearch": "es", "manticoresearch": "manticore", "postgres": "postgres",
+                }[engine]
+                services = [
+                    f"{service_prefix}{i:02}" for i in range(1, config.nodes_for(engine) + 1)
+                ]
                 with sample_memory(
                     docker, services, out_dir / "memory.csv", config.docker.sample_memory,
                 ) as memory:

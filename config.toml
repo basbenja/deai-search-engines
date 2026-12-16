@@ -56,7 +56,7 @@ replicas = 0
 replicas = 0
 
 [postgres]
-# Single node only: an experiment with postgres needs cluster.nodes = 1.
+# Always a single node, whatever cluster.nodes says (that applies to ES and Manticore).
 # Server settings; everything else keeps PostgreSQL's defaults.
 # maintenance_work_mem: memory for the GIN index build (PostgreSQL units: kB, MB, GB)
 maintenance_work_mem = "512MB"

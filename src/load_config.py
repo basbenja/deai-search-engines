@@ -57,7 +57,8 @@ class SearchConfig(Section):
 
 
 class ClusterConfig(Section):
-    """Topology shared by both engines, so they always run on the same cluster size."""
+    """Topology shared by Elasticsearch and Manticore, so they always run on the
+    same cluster size. PostgreSQL always runs on one node (see Settings.nodes_for)."""
     nodes: Literal[1, 2, 3] = 1
 
 
@@ -130,16 +131,12 @@ class Settings(Section):
     manticoresearch: ManticoreConfig = Field(default_factory=ManticoreConfig)
     postgres: PostgresConfig = Field(default_factory=PostgresConfig)
 
-    @model_validator(mode="after")
-    def _check_postgres_nodes(self) -> "Settings":
-        # Postgres can't split one full-text index across nodes (that needs an
-        # extension such as Citus), so it only runs on a single node.
-        if "postgres" in self.experiment.engines and self.cluster.nodes != 1:
-            raise ValueError(
-                f"postgres runs on a single node, but cluster.nodes = {self.cluster.nodes}. "
-                "Use nodes = 1 or remove postgres from engines."
-            )
-        return self
+    def nodes_for(self, engine: str) -> int:
+        """Nodes the engine runs on. cluster.nodes applies to Elasticsearch and
+        Manticore only: PostgreSQL can't split one full-text index across nodes
+        (that needs an extension such as Citus), so it always runs on one node,
+        as the single-node baseline."""
+        return 1 if engine == "postgres" else self.cluster.nodes
 
     @model_validator(mode="after")
     def _check_replicas(self) -> "Settings":
