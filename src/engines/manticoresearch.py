@@ -6,7 +6,7 @@ from typing import Any
 import manticoresearch
 
 from src.constants import MANTICORE_CLUSTER, MANTICORE_URL
-from src.engines.base import DocId, Document, Hit, SearchEngine, SearchResult
+from src.engines.base import DocId, Document, Hit, IndexStats, SearchEngine, SearchResult
 from src.engines.schema import Field, FieldType, Language, TableSchema
 
 # FieldType -> Manticore column type
@@ -212,6 +212,34 @@ class ManticoreEngine(SearchEngine):
 
     def count(self, table: str) -> int:
         return int(self._sql(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"])
+
+    # Stats --------------------------------------------------------------------
+
+    def index_stats(self, table: str) -> IndexStats:
+        # New writes live in the RAM chunk, which is not on disk: flush it to a
+        # disk chunk first, so disk_bytes covers every document.
+        self._sql(f"FLUSH RAMCHUNK {table}")
+        status = {
+            row["Variable_name"]: row["Value"]
+            for row in self._sql(f"SHOW TABLE {table} STATUS")
+        }
+        # Every node holds a full copy and this client talks to one node, so
+        # disk_bytes is already one copy: all the table files, i.e. the inverted
+        # index (dictionary, doclists, hitlists) plus attributes and docstore.
+        return IndexStats(
+            size_bytes=int(status["disk_bytes"]),
+            details={
+                "ram_chunk_bytes": int(status["ram_chunk"]),  # should be 0 after the flush
+                # Memory used by the table in searchd (RAM chunk plus the in-memory
+                # structures of every disk chunk), not the size of its data.
+                "ram_bytes": int(status["ram_bytes"]),
+                "disk_chunks": int(status["disk_chunks"]),
+                "docs": int(status["indexed_documents"]),
+                "deleted_docs": int(status["killed_documents"]),
+                "indexed_text_bytes": int(status["indexed_bytes"]),  # raw text indexed
+                "optimizing": status["optimizing"] != "0",  # chunks merging while measured
+            },
+        )
 
     # Helpers ------------------------------------------------------------------
 

@@ -4,7 +4,7 @@ from typing import Any
 from elasticsearch import Elasticsearch, helpers
 
 from src.constants import ES_URL
-from src.engines.base import DocId, Document, Hit, SearchEngine, SearchResult
+from src.engines.base import DocId, Document, Hit, IndexStats, SearchEngine, SearchResult
 from src.engines.schema import Field, FieldType, Language, TableSchema
 
 # FieldType -> Elasticsearch mapping type
@@ -206,6 +206,28 @@ class ElasticsearchEngine(SearchEngine):
 
     def count(self, table: str) -> int:
         return self.client.count(index=table)["count"]
+
+    # Stats --------------------------------------------------------------------
+
+    def index_stats(self, table: str) -> IndexStats:
+        # Read the entry of this index, not "_all", which would add up every
+        # index matched if `table` were an alias or a pattern.
+        body = self.client.indices.stats(
+            index=table, metric=["store", "docs", "segments"]
+        ).body
+        stats = body["indices"][table]
+        # One copy of the data: primary shards only. The store covers every
+        # Lucene file (inverted index, _source, doc values), not the translog.
+        primaries = stats["primaries"]
+        return IndexStats(
+            size_bytes=primaries["store"]["size_in_bytes"],
+            details={
+                "total_size_bytes": stats["total"]["store"]["size_in_bytes"],  # with replicas
+                "segments": primaries["segments"]["count"],
+                "docs": primaries["docs"]["count"],
+                "deleted_docs": primaries["docs"]["deleted"],
+            },
+        )
 
     # Helpers ------------------------------------------------------------------
 

@@ -45,6 +45,9 @@ class IndexingResult:
     visibility_operation_seconds: float | None = None
     count_validation_seconds: float | None = None
     indexed_positive_ids: set[str] | None = None
+    size_bytes: int | None = None                  # one copy: inverted index + stored documents
+    size_details: dict[str, Any] | None = None     # engine-specific breakdown
+    size_measurement_seconds: float | None = None  # not part of the indexing time
 
     @property
     def docs_per_second(self) -> float:
@@ -103,6 +106,16 @@ class BenchmarkResult:
                     count_validation_seconds=self.indexing.count_validation_seconds,
                     bulk_docs_per_second=self.indexing.docs / bulk if bulk > 0 else None,
                     search_ready_docs_per_second=self.indexing.docs / ready if ready > 0 else None,
+                )
+            if self.indexing.size_bytes is not None:
+                size = self.indexing.size_bytes
+                docs = self.indexing.docs
+                summary.update(
+                    index_size_bytes=size,
+                    index_size_mb=round(size / 1024**2, 2),
+                    index_bytes_per_doc=round(size / docs, 1) if docs > 0 else None,
+                    index_size_details=self.indexing.size_details,
+                    index_size_measurement_seconds=self.indexing.size_measurement_seconds,
                 )
         summary.update(self.timings)
         if self.attempts is not None:
@@ -195,6 +208,10 @@ def index_dataset(
     if count != inserted:
         raise RuntimeError(f"{engine.name}: inserted {inserted} docs but the table has {count}")
     validated_at = time.perf_counter()
+    # Measured after the timed phases: it can do work of its own (Manticore
+    # flushes its RAM chunk), which must not count as indexing time.
+    stats = engine.index_stats(table)
+    size_seconds = time.perf_counter() - validated_at
     visibility_seconds = searchable_at - bulk_end
     count_seconds = validated_at - searchable_at
     coverage_observed = positive_doc_ids is not None and (not positive_doc_ids or streamed_docs == inserted)
@@ -207,6 +224,9 @@ def index_dataset(
         visibility_operation_seconds=visibility_seconds,
         count_validation_seconds=count_seconds,
         indexed_positive_ids=indexed_positive_ids if coverage_observed else None,
+        size_bytes=stats.size_bytes,
+        size_details=stats.details,
+        size_measurement_seconds=size_seconds,
     )
 
 

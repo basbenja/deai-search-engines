@@ -14,7 +14,7 @@ from src.constants import (
     POSTGRES_PORT,
     POSTGRES_USER,
 )
-from src.engines.base import DocId, Document, Hit, SearchEngine, SearchResult
+from src.engines.base import DocId, Document, Hit, IndexStats, SearchEngine, SearchResult
 from src.engines.schema import FieldType, Language, TableSchema
 
 # FieldType -> PostgreSQL column type. Any column can be filtered, sorted and
@@ -373,6 +373,43 @@ class PostgresEngine(SearchEngine):
             sql.SQL("SELECT count(*) AS n FROM {}").format(sql.Identifier(table))
         )
         return int(rows[0]["n"])
+
+    # Stats --------------------------------------------------------------------
+
+    def index_stats(self, table: str) -> IndexStats:
+        # Sizes are read from the relation files, which grow as soon as pages are
+        # allocated (even if they are still dirty in shared_buffers): no flush is
+        # needed. There are no replicas, so this is already one copy.
+        # pg_total_relation_size = pg_table_size (heap, TOAST, free space and
+        # visibility maps) + pg_indexes_size (GIN index and primary key B-tree).
+        # The GIN index is 0 until make_searchable() builds it.
+        # n_live_tup / n_dead_tup are estimates from the cumulative statistics,
+        # refreshed by the ANALYZE in make_searchable().
+        rows = self._execute(
+            """
+            SELECT pg_total_relation_size(rel.id) AS total_bytes,
+                   pg_table_size(rel.id)          AS table_bytes,
+                   pg_indexes_size(rel.id)        AS indexes_bytes,
+                   coalesce(pg_relation_size(to_regclass(quote_ident(%s))), 0) AS gin_bytes,
+                   s.n_live_tup AS docs,
+                   s.n_dead_tup AS deleted_docs
+            FROM (SELECT quote_ident(%s)::regclass::oid AS id) AS rel
+            LEFT JOIN pg_stat_user_tables AS s ON s.relid = rel.id
+            """,
+            (f"{table}{_TSV}_gin", table),
+        )
+        row = rows[0]
+        return IndexStats(
+            size_bytes=int(row["total_bytes"]),
+            details={
+                # Heap rows hold every column, including the stored _tsv column
+                "table_bytes": int(row["table_bytes"]),
+                "indexes_bytes": int(row["indexes_bytes"]),
+                "gin_bytes": int(row["gin_bytes"]),  # the inverted index alone
+                "docs": row["docs"],
+                "deleted_docs": row["deleted_docs"],
+            },
+        )
 
     # Helpers ------------------------------------------------------------------
 

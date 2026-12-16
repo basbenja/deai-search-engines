@@ -27,6 +27,12 @@ class SearchResult:
     error: str | None = None  # search failure or incomplete response
 
 
+@dataclass(frozen=True)
+class IndexStats:
+    size_bytes: int           # one copy of the table: inverted index + stored documents
+    details: dict[str, Any]   # engine-specific breakdown, stored as is
+
+
 class SearchEngine(ABC):
     """Common interface to interact with a search engine."""
 
@@ -129,3 +135,16 @@ class SearchEngine(ABC):
     @abstractmethod
     def count(self, table: str) -> int:
         """Return the number of documents in the table."""
+
+    # Stats --------------------------------------------------------------------
+
+    @abstractmethod
+    def index_stats(self, table: str) -> IndexStats:
+        """Return the size of the table.
+
+        `size_bytes` covers one copy of the data (primary shards, a single node),
+        excluding replicas, and includes both the index structures and the stored
+        documents. The table is measured in its current state, without compacting
+        it; an engine may first persist in-memory buffers to disk (e.g. Manticore's
+        RAM chunk) so the size reflects what is on disk.
+        """
