@@ -85,6 +85,7 @@ Datasets are loaded with [`ir_datasets`](https://ir-datasets.com/python.html), w
 | `dbpedia` | `beir/dbpedia-entity/test` | 4,635,922 | 400 total, 84 kept (INEX_LD only) | `doc_id`, `title`, `text` |
 | `fiqa` | `beir/fiqa/test` | 57,638 | 648 | `doc_id`, `text` (source has no title) |
 | `trec_covid` | `beir/trec-covid` | 171,332 | 50 | `doc_id`, `title`, `text` |
+| `msmarco_dl` | `msmarco-passage` (queries: `msmarco-passage/trec-dl-2019/judged` + `trec-dl-2020/judged`) | 8,841,823 | 97 (43 + 54) | `doc_id`, `text` (source has no title) |
 
 Choose one per experiment in the `[benchmark]` section of its file in `experiments/`:
 
@@ -130,6 +131,44 @@ The value must be one of the allowed names in `src/load_config.py` (`Literal[...
    ```
 
 On first use, `ir_datasets` reads the files directly from the zip and builds its cache next to it (`docs.pklz4/`, `queries.json`, `test.qrels`).
+
+## Text analysis and search
+
+Before it reaches the inverted index, every text (documents and queries alike) goes through the same analysis chain: **tokenizer → lowercase → stopword removal (optional) → stemmer**. The dataset schema (`TableSchema` in `src/engines/schema.py`) only says which language to analyze in (`language`) and whether to drop stopwords (`remove_stopwords`); each engine translates that into its own pieces:
+
+| Step | Elasticsearch | Manticore | PostgreSQL |
+|---|---|---|---|
+| Whole chain | custom **analyzer** (`text_english`) | table options | **text search configuration** |
+| Tokenizer | `standard` | `charset_table` (implicit) | `default` parser |
+| Lowercase | `lowercase` filter | `charset_table` (implicit) | Snowball dictionary |
+| Stopwords | `stop` filter, `_english_` list (33 words) | `stopwords='en'` (174 words) | Snowball dictionary, `english.stop` (127 words) |
+| Stemmer | `porter_stem` filter (Porter) | `morphology='stem_en'` (Porter) | Snowball dictionary (Porter2) |
+
+Notes:
+
+- **Stopwords are kept by default** (`remove_stopwords = false`). PostgreSQL's built-in `english` configuration always drops them, so the engine creates `english_nostop`, a copy whose dictionary has no stopword list; with `remove_stopwords = true` it uses `english` as is.
+- With `remove_stopwords = true`, every engine drops stopwords **before** stemming. Manticore does it after by default, so it is created with `stopwords_unstemmed='1'` (otherwise "others" stems to "other" and is dropped too). The lists themselves differ on purpose: each engine uses its own, and that is part of what the comparison measures. Manticore copies the list into the table (`stopwords_list`), so it replicates with it.
+- Removing a stopword leaves a gap in the positions, in all three engines: the phrase "shoes for men" also matches "shoes with men".
+- Even with the same `language`, the analysis is not identical: PostgreSQL stems with Porter2 and the others with the original Porter, and each tokenizer splits hyphenated words and apostrophes differently.
+
+### Query types and fields
+
+| | `keyword` | `phrase` |
+|---|---|---|
+| Elasticsearch | `multi_match`, `best_fields` (OR) | `multi_match`, `type: phrase` |
+| Manticore | `match` (OR) | `match_phrase` |
+| PostgreSQL | `plainto_tsquery` with every operator rewritten to `\|` (OR) | `phraseto_tsquery` (terms joined with `<->`, "followed by") |
+
+A phrase must appear within a single field, with no extra words in between (slop 0).
+
+PostgreSQL stores **one `tsvector` column per text field** (`_tsv_<field>`, generated and stored at insert time) with **one GIN index each** (`<table>_tsv_<field>_gin`), the counterpart of Elasticsearch's per-field inverted indexes. Because of that:
+
+- A phrase can't span two fields. A single `tsvector` joined with `||` would put the last word of one field next to the first word of the next one.
+- Searching any subset of fields uses the indexes: the per-field conditions are ORed and the planner combines them with a `BitmapOr`.
+- The score is the best field's (like `best_fields`): `GREATEST` over the fields of `boost * ts_rank(...)`, where a field that doesn't match counts 0. `^boost` is supported.
+- `index_stats` reports `gin_bytes` (all GIN indexes) and `gin_bytes_by_field`.
+
+Tables created before this layout (with a single `_tsv` column) must be dropped and re-indexed.
 
 ## Running the benchmark
 
@@ -186,11 +225,16 @@ Everything is configured in `config.toml` (loaded once at import time via `src.l
 |---|---|---|
 | `[experiment]` | `experiment_name` | Compose project name, per-experiment data root and results folder. In `experiments/<name>.toml` it is always the file name. |
 | | `engines` | **Mandatory**, no default: list of engines to run on, e.g. `["elasticsearch", "manticoresearch"]`. The experiment runs once per engine with the same settings. Every file in `experiments/` must declare it (it is not inherited from `config.toml`). |
-| `[benchmark]` | `dataset_name`, `k`, `repetitions`, `warmup`, `doc_limit`, `batch_size` | The workload, identical for both engines. Passed to `run_benchmark(...)` (see above); `dataset_name` also names the table. |
+| `[benchmark]` | `dataset_name`, `k`, `repetitions`, `warmup`, `doc_limit`, `batch_size` | The workload, identical for every engine. Passed to `run_benchmark(...)` (see above); `dataset_name` also names the table. |
+| | `remove_stopwords` | `false` (default): lowercase + stemmer only. `true`: also drop stopwords, each engine with its own built-in list (see [Text analysis and search](#text-analysis-and-search)). Saved in the results `params`. |
+| `[search]` | `fields` | Fields to search, with an optional `^boost` (e.g. `["title^3", "text"]`). Omitted: every text field, equal weight. |
+| | `query_type` | `"keyword"` (default): bag of words, a document matching any term can rank. `"phrase"`: the terms must appear consecutively and in order, within one field. |
 | `[docker]` | `startup_timeout`, `shutdown_after_run` | Seconds to wait for the engine; whether to `compose down` at the end. |
 | `[cluster]` | `nodes` | Cluster size, shared by both engines so they always run on the same topology. `nodes = 1` starts a single-node cluster; `nodes = 3` the full 3-node cluster. |
 | `[resources_per_node]` | `cpus`, `memory` | Docker limits for every node of either engine: CPU quota (`cpus`) and memory cap (`mem_limit`, swap disabled). |
 | `[elasticsearch]` | `heap_per_node`, `shards`, `replicas` | Elasticsearch-only settings: JVM heap (keep it at most half of `memory`) and index layout. `replicas` is at most `nodes - 1`; `nodes - 1` mirrors Manticore, where every node holds a full copy. |
+| `[postgres]` | `maintenance_work_mem`, `max_parallel_workers_per_gather` | PostgreSQL server settings (`postgres -c name=value`): memory for the GIN index builds, and parallel workers per query (`0`: one process). Single node only: an experiment with `postgres` needs `nodes = 1`. |
+| | `rank_function`, `rank_normalization` | Ranking: `ts_rank` (term frequency) or `ts_rank_cd` (cover density), and the document-length normalization bit mask (`1`: divide by 1 + log(length)). |
 
 How it works, step by step:
 
